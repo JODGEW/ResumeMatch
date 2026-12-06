@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "qa:build": "node qa/browser/qaCommand.mjs build",
+    "qa:gate": "node qa/tools/gate.mjs",
     "qa:test": "node qa/browser/qaCommand.mjs test",
     "qa:test:repeat": "node qa/browser/qaCommand.mjs test --repeat-each=10",
     "qa:typecheck": "tsc -p tsconfig.qa.json",
