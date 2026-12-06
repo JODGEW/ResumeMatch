@@ -10,6 +10,7 @@ if (!process.env.QA_LOCK_TOKEN || !process.env.QA_INVOCATION_ID) {
 export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '**/*.e2e.ts',
+  forbidOnly: true,
   fullyParallel: false,
   workers: 1,
   retries: 0,

@@ -49,6 +49,11 @@ jobs:
       - name: Typecheck & build
         run: npm run build
 
+      # QA/E2E sources (qa/, tests/e2e/, playwright.config.ts) are outside
+      # tsc -b, so typecheck them separately (tsconfig.qa.json, noEmit).
+      - name: QA typecheck
+        run: npm run qa:typecheck
+
   # ── Build verify ─────────────────────────────────────────────────────────
   # Manual pre-deploy check (no AWS). Builds with the real production secrets and
   # uploads dist/ so you can download it and confirm (a) the six VITE_* values
