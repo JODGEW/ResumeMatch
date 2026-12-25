@@ -19,6 +19,7 @@ function getErrorMessage(rejection: FileRejection): string {
   if (!error) return 'File not accepted.';
   if (error.code === 'file-invalid-type') return 'Only PDF files are accepted.';
   if (error.code === 'file-too-large') return `File too large. Maximum size is 5 MB.`;
+  if (error.code === 'file-too-small') return 'This file is empty (0 bytes). Choose another PDF.';
   return error.message;
 }
 
@@ -43,6 +44,7 @@ export function FileDropzone({ onFileSelect, showMascot = false }: Props) {
     onDrop,
     accept: { 'application/pdf': ['.pdf'] },
     maxFiles: 1,
+    minSize: 1,
     maxSize: MAX_SIZE,
     multiple: false,
   });

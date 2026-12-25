@@ -5,6 +5,7 @@ import { FileDropzone } from '../components/FileDropzone';
 import { LastResumeCard } from '../components/LastResumeCard';
 import { requestUploadUrl, requestUploadWithReuse, uploadFileToS3, uploadNextStep, fetchLastResume } from '../api/upload';
 import { extractApiErrorMessage } from '../api/errors';
+import { MAX_JD_CHARS, countChars } from '../utils/textLimits';
 import { SignupPromptModal } from '../components/SignupPromptModal';
 import '../components/LastResumeCard.css';
 import './Upload.css';
@@ -90,10 +91,11 @@ export function Upload() {
   // it up front by gating the CTA instead of erroring after the click.
   const hasResume = !!file || (!!lastResume && !isChangingResume);
   const hasJobDescription = jobDescription.trim().length > 0;
-  const canSubmit = hasJobDescription && hasResume;
+  const charCount = countChars(jobDescription);
+  const isOverLimit = charCount > MAX_JD_CHARS;
+  const canSubmit = hasJobDescription && !isOverLimit && hasResume;
   const selectedName = file ? file.name : lastResume?.fileName ?? '';
 
-  const charCount = jobDescription.length;
   const wordCount = jobDescription.trim() ? jobDescription.trim().split(/\s+/).length : 0;
 
   function saveLastResume(analysisId: string, fileName: string) {
@@ -212,11 +214,13 @@ export function Upload() {
 
   const hint = isSubmitting || canSubmit
     ? ''
-    : !hasJobDescription && !hasResume
-      ? 'Add a job description and a resume to continue'
-      : !hasJobDescription
-        ? 'Add a job description to continue'
-        : 'Upload a resume to continue';
+    : isOverLimit
+      ? `Shorten the job description to ${MAX_JD_CHARS.toLocaleString()} characters or fewer to continue`
+      : !hasJobDescription && !hasResume
+        ? 'Add a job description and a resume to continue'
+        : !hasJobDescription
+          ? 'Add a job description to continue'
+          : 'Upload a resume to continue';
 
   return (
     <div className="page-container upload-page">
@@ -264,6 +268,7 @@ export function Upload() {
 
             <textarea
               aria-labelledby="upload-jd-heading"
+              aria-invalid={isOverLimit || undefined}
               value={jobDescription}
               onChange={(e) => setJobDescription(e.target.value)}
               placeholder="Paste the job description here — include requirements, responsibilities, and preferred qualifications for the sharpest match."
@@ -272,9 +277,9 @@ export function Upload() {
             />
 
             <div className="upload-textarea__foot">
-              <span className="upload-count">
+              <span className={`upload-count ${isOverLimit ? 'upload-count--over' : ''}`}>
                 {charCount
-                  ? `${wordCount.toLocaleString()} words · ${charCount.toLocaleString()} characters`
+                  ? `${wordCount.toLocaleString()} words · ${charCount.toLocaleString()}${isOverLimit ? ` / ${MAX_JD_CHARS.toLocaleString()}` : ''} characters`
                   : 'Waiting for a job description…'}
               </span>
               <button

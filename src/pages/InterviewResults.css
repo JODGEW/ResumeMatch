@@ -620,6 +620,16 @@
   margin-top: 16px;
 }
 
+/* Last answer that never reached the backend. */
+.ir-unsaved {
+  margin: 20px 0;
+}
+
+.ir-unsaved .ir-state-banner__body {
+  flex: 1;
+  min-width: 0;
+}
+
 /* ── Transcript ─────────────────────────────────────── */
 .ir-transcript__empty {
   margin: 0;

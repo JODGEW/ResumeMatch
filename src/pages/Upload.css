@@ -171,6 +171,10 @@
   color: var(--text-tertiary);
 }
 
+.upload-count--over {
+  color: var(--danger);
+}
+
 .upload-clear {
   background: transparent;
   border: none;

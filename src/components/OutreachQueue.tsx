@@ -47,7 +47,7 @@ interface OutreachQueueProps {
   // "nothing qualifies" to "no matches".
   isSearching: boolean;
   isReadOnly: boolean;
-  updateApplication: (id: string, updates: Partial<Application>) => Promise<void> | void;
+  updateApplication: (id: string, updates: Partial<Application>) => Promise<unknown> | void;
   onEdit: (id: string) => void;
 }
 
