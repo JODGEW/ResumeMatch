@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, Fragment, type ReactNode } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useParams, useNavigate } from 'react-router-dom';
 import { getAnalysis } from '../api/analysis';
 import { endInterview, getSession, type AssessmentCategory, type EndRequest, type SessionResponse, type TurnFeedback } from '../api/interview';
 import { isInterviewQuestionTurn } from '../utils/interviewQuestions';
@@ -298,8 +298,41 @@ function getTurnDetailLines(turn: TranscriptTurn): string[] {
   return lines;
 }
 
+/** Shown when the interview ended but its last answer never reached the backend. */
+function UnsavedAnswerNotice({ answer }: { answer: string }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), COPIED_RESET_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  function copyAnswer() {
+    // If the browser refuses, the text stays on screen to select by hand.
+    navigator.clipboard.writeText(answer).then(() => setCopied(true), () => {});
+  }
+
+  return (
+    <div className="ir-state-banner ir-state-banner--error ir-unsaved" role="alert">
+      <div className="ir-state-banner__body">
+        <h3>Your last answer wasn&apos;t saved</h3>
+        <p>It couldn&apos;t be submitted, so it isn&apos;t part of your transcript or assessment. Copy it if you want to keep it.</p>
+        <div className="ir-jd__content">{answer}</div>
+        <div className="ir-state-banner__actions">
+          <button type="button" className="ir-btn" onClick={copyAnswer}>
+            {copied ? 'Copied' : 'Copy answer'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function InterviewResults() {
   const { sessionId } = useParams<{ sessionId: string }>();
+  const unsavedAnswer = (useLocation().state as { unsavedAnswer?: string } | null)?.unsavedAnswer;
+  const unsavedNotice = unsavedAnswer ? <UnsavedAnswerNotice answer={unsavedAnswer} /> : null;
   const navigate = useNavigate();
   const { user } = useAuth();
   const isDemo = user?.email === 'demo123@resumeapp.com';
@@ -499,6 +532,7 @@ export function InterviewResults() {
   if (loading) {
     return (
       <div className="page-container ir-page">
+        {unsavedNotice}
         <div className="ir-loading">
           <div className="loading-spinner" />
           <p className="text-secondary">
@@ -512,6 +546,7 @@ export function InterviewResults() {
   if (error || !session) {
     return (
       <div className="page-container ir-page">
+        {unsavedNotice}
         <div className="ir-error">
           <h2>Something went wrong</h2>
           <p className="text-secondary">{error || 'Session not found'}</p>
@@ -766,6 +801,8 @@ export function InterviewResults() {
         </div>
         {restartError && <p className="ir-actions__error">{restartError}</p>}
       </header>
+
+      {unsavedNotice}
 
       {session.jobDescription && (
         <div className="ir-jd">

@@ -140,6 +140,11 @@ export function Interview() {
 
   const startInFlightRef = useRef(false);
   const submitInFlightRef = useRef<Promise<unknown> | null>(null);
+  // Set from mic release until the final transcript arrives.
+  const releaseInFlightRef = useRef<Promise<string> | null>(null);
+  // Text of the latest answer the backend refused or never received. Handed to the
+  // results page through navigation state only: never logged, never in localStorage.
+  const unsavedAnswerRef = useRef('');
   const endingRef = useRef(false);
 
   const {
@@ -542,6 +547,16 @@ export function Interview() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interviewState, microphoneCheck.status, isIOS]);
 
+  const sendAnswer = useCallback((userAnswer: string, turn: number) => {
+    const request = submitTurn({ sessionId, userAnswer, turnNumber: turn });
+    submitInFlightRef.current = request;
+    request.then(
+      () => { unsavedAnswerRef.current = ''; },
+      () => { unsavedAnswerRef.current = userAnswer; },
+    );
+    return request;
+  }, [sessionId]);
+
   const handleSubmitAnswer = useCallback(async (answerText: string) => {
     const answer = answerText.trim();
     if (!answer || !sessionId) return;
@@ -555,12 +570,7 @@ export function Interview() {
     setError('');
     setInterviewState('thinking');
 
-    const submitPromise = submitTurn({
-      sessionId,
-      userAnswer: answer,
-      turnNumber: newTurn,
-    });
-    submitInFlightRef.current = submitPromise;
+    const submitPromise = sendAnswer(answer, newTurn);
 
     try {
       const res = await submitPromise;
@@ -612,7 +622,7 @@ export function Interview() {
         submitInFlightRef.current = null;
       }
     }
-  }, [sessionId, turnNumber, resetTranscript, speakQuestion, totalQuestions]);
+  }, [sessionId, turnNumber, resetTranscript, sendAnswer, speakQuestion, totalQuestions]);
 
   const handleEnd = useCallback(async (reason: 'user_ended' | 'timer_expired' | 'all_questions_answered') => {
     if (reason === 'user_ended' && interviewState === 'thinking') {
@@ -637,18 +647,18 @@ export function Interview() {
       activePointerIdRef.current = null;
       setRecordingInterrupted(false);
     }
-    if (turnInProgress || submitInFlightRef.current) {
+    if (turnInProgress || releaseInFlightRef.current || submitInFlightRef.current) {
       const savingTimer = window.setTimeout(() => setSavingFinalAnswer(true), 3000);
       try {
         if (turnInProgress) {
           const finalText = (await stopListening()).trim();
           if (finalText && !submitInFlightRef.current) {
-            submitInFlightRef.current = submitTurn({
-              sessionId,
-              userAnswer: finalText,
-              turnNumber: turnNumber + 1,
-            });
+            sendAnswer(finalText, turnNumber + 1);
           }
+        } else if (releaseInFlightRef.current) {
+          // The mic was released just before the end. handlePushToTalkUp awaits this
+          // same promise first, so by the next line it has submitted the answer.
+          await releaseInFlightRef.current;
         }
         if (submitInFlightRef.current) {
           await awaitPendingTurnSubmission(submitInFlightRef.current);
@@ -689,8 +699,9 @@ export function Interview() {
     // Navigate to dedicated results page
     navigate(`/interview/results/${sessionId}`, {
       replace: true,
+      state: unsavedAnswerRef.current ? { unsavedAnswer: unsavedAnswerRef.current } : undefined,
     });
-  }, [interviewState, sessionId, stopListening, navigate, turnNumber]);
+  }, [interviewState, sessionId, stopListening, navigate, sendAnswer, turnNumber]);
 
   const handlePushToTalkDown = useCallback(() => {
     if (
@@ -722,7 +733,10 @@ export function Interview() {
   const handlePushToTalkUp = useCallback(async () => {
     if (!pushToTalkActiveRef.current) return;
     pushToTalkActiveRef.current = false;
-    const finalText = await stopListening();
+    const release = stopListening();
+    releaseInFlightRef.current = release;
+    const finalText = await release;
+    if (releaseInFlightRef.current === release) releaseInFlightRef.current = null;
     if (finalText) {
       handleSubmitAnswer(finalText);
     } else {

@@ -98,32 +98,38 @@ export function useApplications() {
     fetchAndMigrate(userEmail);
   }, [isDemo, userEmail]);
 
+  // addApplication and updateApplication resolve to null once saved, or to the
+  // message to show when the request failed.
   const addApplication = useCallback(async (
     data: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'outreachWorth'>,
-  ) => {
+  ): Promise<string | null> => {
     try {
       const created = await api.createApplication(data);
       created.outreachWorth = calculateOutreachScore(created).worth;
       setApplications(prev => [created, ...prev]);
       setError(null);
+      return null;
     } catch (err) {
-      setError(extractApiErrorMessage(err, 'Failed to add application'));
-      throw err;
+      const message = extractApiErrorMessage(err, 'Failed to add application');
+      setError(message);
+      return message;
     }
   }, []);
 
   const updateApplication = useCallback(async (
     id: string,
     updates: Partial<Application>,
-  ) => {
+  ): Promise<string | null> => {
     // Auto-set statusChangedAt only when advancing to a new stage (not when reverting)
     const APP_STAGE_ORDER = ['not_applied', 'applied', 'screening', 'interviewing', 'offer', 'rejected'] as const;
     const enriched = { ...updates };
 
     // Use functional updater to read the truly current state
     let resolvedEnriched = enriched;
+    let previous: Application | undefined;
     setApplications(prev => {
       const existing = prev.find(app => app.id === id);
+      previous = existing;
       if (existing && updates.applicationStatus && updates.applicationStatus !== existing.applicationStatus) {
         const oldIdx = APP_STAGE_ORDER.indexOf(existing.applicationStatus);
         const newIdx = APP_STAGE_ORDER.indexOf(updates.applicationStatus);
@@ -143,15 +149,29 @@ export function useApplications() {
     try {
       await api.updateApplication(id, resolvedEnriched);
       setError(null);
+      return null;
     } catch (err) {
       // Revert on failure — re-fetch from server
-      setError(extractApiErrorMessage(err, 'Failed to update application'));
+      const message = extractApiErrorMessage(err, 'Failed to update application');
+      setError(message);
       try {
         const remote = await api.getApplications();
         setApplications(remote);
       } catch {
-        // If re-fetch also fails, leave the optimistic state
+        // Re-fetch failed too (e.g. offline): put back only the fields this update changed.
+        const before = previous;
+        if (before) {
+          const changed = Object.keys(resolvedEnriched) as (keyof Application)[];
+          const restored = Object.fromEntries(changed.map(key => [key, before[key]]));
+          setApplications(prev => prev.map(app => {
+            if (app.id !== id) return app;
+            const reverted = { ...app, ...restored, updatedAt: before.updatedAt };
+            reverted.outreachWorth = calculateOutreachScore(reverted).worth;
+            return reverted;
+          }));
+        }
       }
+      return message;
     }
   }, []);
 
@@ -170,8 +190,8 @@ export function useApplications() {
     }
   }, [applications]);
 
-  const noopAddApplication = useCallback(async () => {}, []);
-  const noopUpdateApplication = useCallback(async () => {}, []);
+  const noopAddApplication = useCallback(async () => null, []);
+  const noopUpdateApplication = useCallback(async () => null, []);
   const noopDeleteApplication = useCallback(async () => {}, []);
 
   // Demo mode: return sample data with no API calls

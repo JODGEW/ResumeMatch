@@ -395,12 +395,15 @@ function emptyForm(): Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'outr
 
 // ── Add/Edit Modal ─────────────────────────────────────
 function ApplicationModal({
-  initial, onSave, onClose, isEdit, suspended = false
+  initial, onSave, onClose, isEdit, saving, saveError, suspended = false
 }: {
   initial: ReturnType<typeof emptyForm> & { id?: string };
   onSave: (data: ReturnType<typeof emptyForm>) => void;
   onClose: () => void;
   isEdit: boolean;
+  // True while the request runs: the dialog can't be submitted, edited or dismissed.
+  saving: boolean;
+  saveError: string | null;
   // True while the page stacks its duplicate-entry ConfirmModal on top.
   suspended?: boolean;
 }) {
@@ -408,6 +411,11 @@ function ApplicationModal({
   const [showDiscard, setShowDiscard] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // The error sits at the end of the scrolling form, often below the fold.
+  useEffect(() => {
+    if (saveError) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [saveError]);
   useBodyScrollLock();
   // The discard-changes ConfirmModal (and the page's duplicate confirm) stack
   // their own trap on top; go inert while one is open so both traps don't
@@ -469,6 +477,7 @@ function ApplicationModal({
     : 'Auto from skills';
 
   function set<K extends keyof typeof form>(key: K, val: (typeof form)[K]) {
+    if (saving) return;
     setForm(prev => ({ ...prev, [key]: val }));
     setFormError(null);
   }
@@ -477,6 +486,7 @@ function ApplicationModal({
 
   // Intentional dismiss (backdrop click, X, or Cancel): confirm only if there are unsaved edits.
   function attemptClose() {
+    if (saving) return;
     if (!isDirty) { onClose(); return; }
     setShowDiscard(true);
   }
@@ -546,7 +556,7 @@ function ApplicationModal({
             <h2 id="tracker-modal-title">{isEdit ? 'Edit Application' : 'Add Application'}</h2>
             <p className="tracker-modal__subtitle">Company, role and date are all you need to start.</p>
           </div>
-          <button type="button" className="tracker-modal__close" onClick={attemptClose}>
+          <button type="button" className="tracker-modal__close" onClick={attemptClose} disabled={saving}>
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
               <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
@@ -751,12 +761,12 @@ function ApplicationModal({
             <textarea id="tm-notes" className="tracker-modal__textarea" value={form.notes} onChange={e => set('notes', e.target.value)} placeholder="Personal notes about this application..." />
           </div>
 
-          {formError && <div className="tracker-modal__error" role="alert">{formError}</div>}
+          {(formError || saveError) && <div ref={errorRef} className="tracker-modal__error" role="alert">{formError || saveError}</div>}
           </div>
 
           <div className="tracker-modal__footer">
-            <button type="button" className="tracker-btn tracker-btn--muted tracker-btn--form" onClick={attemptClose}>Cancel</button>
-            <button type="submit" className="tracker-btn tracker-btn--brand tracker-btn--form">{isEdit ? 'Save Changes' : 'Add Application'}</button>
+            <button type="button" className="tracker-btn tracker-btn--muted tracker-btn--form" onClick={attemptClose} disabled={saving}>Cancel</button>
+            <button type="submit" className="tracker-btn tracker-btn--brand tracker-btn--form" disabled={saving}>{saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Add Application'}</button>
           </div>
         </form>
       </div>
@@ -1152,14 +1162,20 @@ function DetailView({ app, isReadOnly, onEdit, onDelete, onUpdate }: { app: Appl
         )}
 
         {/* Response */}
-        {app.response && (
+        {app.response && hasResponseData(app.response) && (
           <div>
             <div className="tracker-detail__section-title">Response</div>
             <div className="tracker-detail__response">
-              <div className="tracker-detail__response-type">
-                {app.response.type === 'no_response' ? 'No Response' : app.response.type} &middot; {formatDate(app.response.date)}
-              </div>
-              <div className="tracker-detail__response-notes">{app.response.notes}</div>
+              {/* The backend stores only the parts that were filled in. */}
+              {(app.response.type || app.response.date) && (
+                <div className="tracker-detail__response-type">
+                  {[
+                    app.response.type === 'no_response' ? 'No Response' : app.response.type,
+                    app.response.date && formatDate(app.response.date),
+                  ].filter(Boolean).join(' · ')}
+                </div>
+              )}
+              {app.response.notes && <div className="tracker-detail__response-notes">{app.response.notes}</div>}
               {app.response.nextStep && (
                 <div className="tracker-detail__response-next">{app.response.nextStep}</div>
               )}
@@ -1332,6 +1348,8 @@ export function Tracker() {
   const flashTimer = useRef<ReturnType<typeof setTimeout>>();
   const [signupPrompt, setSignupPrompt] = useState<SignupPromptContent | null>(null);
   const [pendingDuplicate, setPendingDuplicate] = useState<{ data: ReturnType<typeof emptyForm>; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const goToPage = useCallback((page: number, options?: { replace?: boolean }) => {
     const nextPage = Math.max(1, page);
@@ -1473,10 +1491,27 @@ export function Tracker() {
     }
   }, [currentPage, goToPage, isLoading, totalPages]);
 
+  function closeModal() {
+    setModalState({ open: false });
+    setPrefillData(null);
+    setSaveError(null);
+  }
+
+  // Closes the dialog only once the request has succeeded; on failure it stays
+  // open with everything the user typed.
+  async function finishSave(request: Promise<string | null>) {
+    setSaving(true);
+    setSaveError(null);
+    const message = await request;
+    setSaving(false);
+    if (message === null) closeModal();
+    else setSaveError(message);
+  }
+
   function handleSave(data: ReturnType<typeof emptyForm>) {
+    if (saving) return;
     if (modalState.editId) {
-      // Optimistic update — close modal immediately, API call runs in background
-      updateApplication(modalState.editId, data);
+      void finishSave(updateApplication(modalState.editId, data));
     } else {
       // Duplicate detection: check by company name + role title
       const duplicate = applications.find(
@@ -1492,10 +1527,8 @@ export function Tracker() {
         });
         return;
       }
-      addApplication(data);
+      void finishSave(addApplication(data));
     }
-    setModalState({ open: false });
-    setPrefillData(null);
   }
 
   function getModalInitial(): ReturnType<typeof emptyForm> & { id?: string } {
@@ -1922,7 +1955,7 @@ export function Tracker() {
                         </span>
                         <span>{outreachText(app)}</span>
                       </div>
-                      {app.response && (
+                      {app.response?.type && (
                         <span>Reply: {app.response.type === 'no_response' ? 'no response' : app.response.type}</span>
                       )}
                       {followUp && (
@@ -2024,7 +2057,9 @@ export function Tracker() {
           initial={getModalInitial()}
           isEdit={!!modalState.editId}
           onSave={handleSave}
-          onClose={() => { setModalState({ open: false }); setPrefillData(null); }}
+          onClose={closeModal}
+          saving={saving}
+          saveError={saveError}
           suspended={pendingDuplicate !== null}
         />
       )}
@@ -2036,10 +2071,8 @@ export function Tracker() {
           confirmLabel="Add anyway"
           variant="warning"
           onConfirm={() => {
-            addApplication(pendingDuplicate.data);
+            void finishSave(addApplication(pendingDuplicate.data));
             setPendingDuplicate(null);
-            setModalState({ open: false });
-            setPrefillData(null);
           }}
           onCancel={() => setPendingDuplicate(null)}
         />

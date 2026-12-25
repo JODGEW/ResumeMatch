@@ -3,9 +3,9 @@ import type { ClosingKind } from '../api/interview';
 /**
  * Awaits an in-flight submitTurn before allowing the caller (handleEnd) to navigate.
  * Unbounded by design: submitTurn p99 is ~10s; cutting it short truncates the
- * candidate's final answer from the transcript. Errors are swallowed because they
- * are surfaced via setError on the caller's submit path — navigation should continue
- * regardless so the user reaches the results page.
+ * candidate's final answer from the transcript. Errors are swallowed here because
+ * Interview.tsx's sendAnswer records the unsaved text and the results page shows it —
+ * navigation should continue regardless so the user reaches that page.
  */
 export async function awaitPendingTurnSubmission(pending: Promise<unknown> | null | undefined): Promise<void> {
   if (!pending) return;

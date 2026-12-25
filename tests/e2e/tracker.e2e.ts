@@ -25,7 +25,7 @@ function byStatus(status: Application['applicationStatus']): number {
   return FIXTURE.filter(app => app.applicationStatus === status).length
 }
 
-async function installTrackerRoutes(context: BrowserContext): Promise<Write[]> {
+async function installTrackerRoutes(context: BrowserContext, apps = FIXTURE): Promise<Write[]> {
   const writes: Write[] = []
   await context.route('https://fonts.googleapis.com/**', route => route.fulfill({
     status: 200,
@@ -39,7 +39,7 @@ async function installTrackerRoutes(context: BrowserContext): Promise<Write[]> {
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 
     if (url.pathname === '/applications' && method === 'GET') {
-      return json({ applications: FIXTURE.map(toApi), count: FIXTURE.length })
+      return json({ applications: apps.map(toApi), count: apps.length })
     }
     if (url.pathname.startsWith('/applications') && ['PUT', 'POST', 'DELETE'].includes(method)) {
       const body = request.postData() ? request.postDataJSON() : null
@@ -58,11 +58,11 @@ async function installTrackerRoutes(context: BrowserContext): Promise<Write[]> {
   return writes
 }
 
-async function openTracker(context: BrowserContext, page: Page): Promise<Write[]> {
-  const writes = await installTrackerRoutes(context)
+async function openTracker(context: BrowserContext, page: Page, apps = FIXTURE): Promise<Write[]> {
+  const writes = await installTrackerRoutes(context, apps)
   await page.goto('/tracker')
   await expect(page.getByRole('heading', { name: 'Outreach Tracker' })).toBeVisible()
-  await expect(page.getByText(FIXTURE[0].companyName, { exact: true })).toBeVisible()
+  await expect(page.getByText(apps[0].companyName, { exact: true })).toBeVisible()
   return writes
 }
 
@@ -224,4 +224,167 @@ test('at 390px no step-bar arrow ends a line on its own', async ({ context, page
     // Same line: the step's centre sits on the arrow's centre (the pill is taller than the glyph).
     expect(o.dyCenter).toBeLessThanOrEqual(2)
   }
+})
+
+// The backend stores a reply with whichever fields were filled in (M12).
+const PARTIAL_RESPONSES: { name: string; response: object; lines: string[] | null; reply: string | null }[] = [
+  { name: 'complete', response: { date: '2026-03-05', type: 'no_response', notes: 'Closed the loop' }, lines: ['No Response · Mar 5', 'Closed the loop'], reply: 'Reply: no response' },
+  { name: 'no date', response: { type: 'negative', notes: 'Role was filled' }, lines: ['negative', 'Role was filled'], reply: 'Reply: negative' },
+  { name: 'no type', response: { date: '2026-03-05', notes: 'Asked for a portfolio' }, lines: ['Mar 5', 'Asked for a portfolio'], reply: null },
+  { name: 'no notes', response: { date: '2026-03-05', type: 'positive' }, lines: ['positive · Mar 5'], reply: 'Reply: positive' },
+  { name: 'only notes', response: { notes: 'Will reply next week' }, lines: ['Will reply next week'], reply: null },
+  { name: 'empty', response: {}, lines: null, reply: null },
+]
+
+for (const { name, response, lines, reply } of PARTIAL_RESPONSES) {
+  test(`expanding a row with a partial reply shows only the stored parts: ${name}`, async ({ context, page }) => {
+    const pageErrors: Error[] = []
+    page.on('pageerror', error => pageErrors.push(error))
+    const app = { ...FIXTURE[0], response } as Application
+    await openTracker(context, page, [app])
+    await row(page, app.companyName).getByRole('button', { name: 'Show details' }).click()
+
+    await expect(page.getByText('Outreach score', { exact: true })).toBeVisible()
+    expect(pageErrors).toEqual([])
+    const block = page.locator('.tracker-detail__response')
+    if (lines === null) {
+      await expect(block).toHaveCount(0)
+    } else {
+      await expect(block.locator('> *')).toHaveText(lines)
+    }
+    const replies = page.locator('.tracker-card__status').getByText(/^Reply:/)
+    if (reply === null) await expect(replies).toHaveCount(0)
+    else await expect(replies).toHaveText(reply)
+  })
+}
+
+// Saving from the Add / Edit dialog (S5). These routes are added after openTracker's,
+// so they win for the methods they handle and fall back to it for the rest.
+type Reply = { status: number; body: unknown } | 'network-error'
+
+/** Answers each request of this method with the next reply; undefined falls back to the default route. */
+async function scriptRoute(context: BrowserContext, method: string, ...replies: (Reply | Promise<Reply>)[]): Promise<{ calls: number }> {
+  const seen = { calls: 0 }
+  await context.route('https://api.qa.invalid/applications**', async route => {
+    if (route.request().method() !== method) return route.fallback()
+    const reply = await replies[seen.calls++]
+    if (reply === undefined) return route.fallback()
+    if (reply === 'network-error') return route.abort('failed')
+    return route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
+  })
+  return seen
+}
+
+function held(): { reply: Promise<Reply>; release: (reply: Reply) => void } {
+  let release!: (reply: Reply) => void
+  const reply = new Promise<Reply>(resolve => { release = resolve })
+  return { reply, release }
+}
+
+async function openAddDialog(page: Page, company: string, role: string): Promise<Locator> {
+  await page.getByRole('button', { name: 'Add Application', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add Application' })
+  await dialog.getByLabel('Company name').fill(company)
+  await dialog.getByLabel('Role title').fill(role)
+  await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic note to keep')
+  return dialog
+}
+
+async function openEditDialog(page: Page, app: Application): Promise<Locator> {
+  await row(page, app.companyName).getByRole('button', { name: 'Show details' }).click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  return page.getByRole('dialog', { name: 'Edit Application' })
+}
+
+test('Add: the dialog waits for the request and cannot be submitted or dismissed meanwhile', async ({ context, page }) => {
+  await openTracker(context, page)
+  const pending = held()
+  const posts = await scriptRoute(context, 'POST', pending.reply)
+  const dialog = await openAddDialog(page, 'Northwind Synthetic', 'QA Engineer')
+  await dialog.getByLabel('Role title').press('Enter')
+
+  await expect.poll(() => posts.calls).toBe(1)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('button[type="submit"]')).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
+  await dialog.getByLabel('Role title').press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+
+  pending.release({ status: 200, body: { applicationId: 'qa-created-1', message: 'Application created' } })
+  await expect(dialog).toHaveCount(0)
+  await expect(row(page, 'Northwind Synthetic')).toHaveCount(1)
+  expect(posts.calls).toBe(1)
+})
+
+test('Add: a rejected request keeps the dialog, its content and shows the reason; a retry can succeed', async ({ context, page }) => {
+  await openTracker(context, page)
+  const posts = await scriptRoute(context, 'POST', { status: 400, body: { errors: ['jobPostingUrl must be an http(s) URL'] } })
+  const dialog = await openAddDialog(page, 'Northwind Synthetic', 'QA Engineer')
+  const submit = dialog.locator('button[type="submit"]')
+  await submit.click()
+
+  await expect(dialog.getByRole('alert')).toHaveText('jobPostingUrl must be an http(s) URL')
+  await expect(dialog.getByLabel('Company name')).toHaveValue('Northwind Synthetic')
+  await expect(dialog.getByLabel('Role title')).toHaveValue('QA Engineer')
+  await expect(dialog.getByLabel('Notes', { exact: true })).toHaveValue('Synthetic note to keep')
+  await expect(row(page, 'Northwind Synthetic')).toHaveCount(0)
+
+  await submit.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(row(page, 'Northwind Synthetic')).toHaveCount(1)
+  expect(posts.calls).toBe(2)
+})
+
+test('Add: a duplicate confirmed with "Add anyway" that fails returns to the filled form', async ({ context, page }) => {
+  await openTracker(context, page)
+  const posts = await scriptRoute(context, 'POST', { status: 500, body: { error: 'Internal server error' } })
+  const dialog = await openAddDialog(page, FIXTURE[0].companyName, FIXTURE[0].roleTitle)
+  await dialog.locator('button[type="submit"]').click()
+  const confirm = page.getByRole('dialog', { name: 'Duplicate application?' })
+  await expect(confirm).toBeVisible()
+  expect(posts.calls).toBe(0)
+  await confirm.getByRole('button', { name: 'Add anyway' }).click()
+
+  await expect(confirm).toHaveCount(0)
+  await expect(dialog.getByRole('alert')).toHaveText('Failed to add application')
+  await expect(dialog.getByLabel('Notes', { exact: true })).toHaveValue('Synthetic note to keep')
+  expect(posts.calls).toBe(1)
+})
+
+test('Edit: a rejected request keeps the edited form, shows the reason and restores the list', async ({ context, page }) => {
+  await openTracker(context, page)
+  const app = FIXTURE[0]
+  const puts = await scriptRoute(context, 'PUT', { status: 400, body: { error: 'contact.email must be a string' } })
+  const dialog = await openEditDialog(page, app)
+  await dialog.getByLabel('Company name').fill('Renamed Synthetic')
+  await dialog.locator('button[type="submit"]').click()
+
+  const alert = dialog.getByRole('alert')
+  await expect(alert).toHaveText('contact.email must be a string')
+  await expect(alert).toBeInViewport()
+  await expect(dialog.getByLabel('Company name')).toHaveValue('Renamed Synthetic')
+  await expect(row(page, app.companyName)).toHaveCount(1)
+  await expect(row(page, 'Renamed Synthetic')).toHaveCount(0)
+
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(row(page, 'Renamed Synthetic')).toHaveCount(1)
+  expect(puts.calls).toBe(2)
+})
+
+test('Edit: when the network is down the list still goes back to the saved values', async ({ context, page }) => {
+  await openTracker(context, page)
+  const app = FIXTURE[0]
+  await scriptRoute(context, 'PUT', 'network-error')
+  const reloads = await scriptRoute(context, 'GET', 'network-error')
+  const dialog = await openEditDialog(page, app)
+  await dialog.getByLabel('Company name').fill('Renamed Synthetic')
+  await dialog.locator('button[type="submit"]').click()
+
+  await expect(dialog.getByRole('alert')).toHaveText('Failed to update application')
+  expect(reloads.calls).toBe(1)
+  await expect(row(page, app.companyName)).toHaveCount(1)
+  await expect(row(page, 'Renamed Synthetic')).toHaveCount(0)
+  await expect(dialog.getByLabel('Company name')).toHaveValue('Renamed Synthetic')
 })
