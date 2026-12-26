@@ -1449,8 +1449,17 @@ export function Tracker() {
   }, [setSearchParams]);
 
   // For changes made outside the dialog, which shows its own errors.
-  async function quickUpdate(id: string, updates: Partial<Application>) {
-    setUpdateError(await updateApplication(id, updates));
+  async function quickUpdate(id: string, updates: Partial<Application>): Promise<string | null> {
+    const message = await updateApplication(id, updates);
+    setUpdateError(message);
+    return message;
+  }
+
+  // The list changes at once; success is announced only after the save succeeded.
+  async function quickUpdateWithToast(id: string, updates: Partial<Application>, toastMessage: string) {
+    if (await quickUpdate(id, updates) !== null) return;
+    showToast(toastMessage);
+    flashCard(id);
   }
 
   // One request per record: each one is removed or restored on its own answer.
@@ -1707,6 +1716,13 @@ export function Tracker() {
     exportToCsv(exportable, `applications-${filter}-${new Date().toISOString().slice(0, 10)}.csv`);
   }
 
+  // Empty states are claims about the user's records, so they need a list that loaded.
+  const listLoaded = !isLoading && loadError === null;
+  const isTrackerEmpty = applications.length === 0;
+  // The search alone matches nothing, so another filter would not help.
+  const isSearchMiss = !isTrackerEmpty && outreachApps.length === 0;
+  const isFirstUse = isTrackerEmpty && (view === 'outreach' || filter === 'all');
+
   const pageErrors = [
     loadError,
     updateError,
@@ -1956,21 +1972,22 @@ export function Tracker() {
       )}
 
       {/* Application List / Board / Outreach */}
-      {view === 'outreach' ? (
+      {view === 'outreach' && !isTrackerEmpty ? (
         <OutreachQueue
           applications={outreachApps}
           deletingIds={deletingIds}
+          listLoaded={listLoaded}
           isSearching={search.trim().length > 0}
           isReadOnly={isReadOnly}
           updateApplication={quickUpdate}
           onEdit={(id) => setModalState({ open: true, editId: id })}
         />
-      ) : sorted.length === 0 ? (
+      ) : sorted.length === 0 ? listLoaded && (
         <div className="tracker-empty animate-in">
-          {/* Mascot only for a truly empty tracker. A filter with no matches is a
-              search miss, not first use — keep the plain icon so it reads as a
-              prompt to change the filter. */}
-          {filter === 'all' ? (
+          {/* Mascot only for a truly empty tracker. A search or filter with no
+              matches is not first use: keep the plain icon so it reads as a
+              prompt to change the search or filter. */}
+          {isFirstUse ? (
             <div className="tracker-empty__graphic tracker-empty__graphic--mascot" aria-hidden="true">
               <Mascot state="idle" size={96} />
             </div>
@@ -1980,9 +1997,9 @@ export function Tracker() {
               <path d="M22 22h20M22 30h14M22 38h17" stroke="var(--border-light)" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           )}
-          <h2>{filter === 'all' ? 'No applications yet' : 'No matching applications'}</h2>
+          <h2>{isFirstUse ? 'No applications yet' : 'No matching applications'}</h2>
           <p className="text-secondary">
-            {filter === 'all' ? 'Add your first application to get started' : 'Try a different filter'}
+            {isFirstUse ? 'Add your first application to get started' : isSearchMiss ? 'Try a different search' : 'Try a different filter'}
           </p>
         </div>
       ) : view === 'board' ? (
@@ -1991,9 +2008,7 @@ export function Tracker() {
           deletingIds={deletingIds}
           isReadOnly={isReadOnly}
           onUpdateStatus={(id, status) => {
-            quickUpdate(id, { applicationStatus: status });
-            showToast(`Moved to ${APP_STATUS_LABELS[status]}`);
-            flashCard(id);
+            void quickUpdateWithToast(id, { applicationStatus: status }, `Moved to ${APP_STATUS_LABELS[status]}`);
           }}
           onCardClick={(id) => setModalState({ open: true, editId: id })}
         />
@@ -2099,9 +2114,7 @@ export function Tracker() {
                             secondary={secondary}
                             isRejected={isRejected}
                             onAction={(updates, label) => {
-                              quickUpdate(app.id, updates);
-                              showToast(`${app.companyName}: ${label}`);
-                              flashCard(app.id);
+                              void quickUpdateWithToast(app.id, updates, `${app.companyName}: ${label}`);
                             }}
                             onEdit={() => setModalState({ open: true, editId: app.id })}
                             onDelete={() => setConfirmDelete({ open: true, appId: app.id, appTitle: app.roleTitle, appCompany: app.companyName })}
@@ -2109,9 +2122,7 @@ export function Tracker() {
                               // No stage history to restore, so reopening lands on
                               // Applied; the pipeline stepper corrects it in one click.
                               const next = isRejected ? 'applied' : 'rejected';
-                              quickUpdate(app.id, { applicationStatus: next });
-                              showToast(`${app.companyName}: ${isRejected ? 'Reopened' : 'Marked as rejected'}`);
-                              flashCard(app.id);
+                              void quickUpdateWithToast(app.id, { applicationStatus: next }, `${app.companyName}: ${isRejected ? 'Reopened' : 'Marked as rejected'}`);
                             }}
                           />
                         );

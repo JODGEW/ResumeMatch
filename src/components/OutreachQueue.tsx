@@ -50,19 +50,23 @@ interface OutreachQueueProps {
   applications: Application[];
   // Still listed in place, but marked and unusable.
   deletingIds: ReadonlySet<string>;
+  // False while the list is loading or failed to load: no empty state then.
+  listLoaded: boolean;
   // True when the tracker search box has a query; switches the empty state from
   // "nothing qualifies" to "no matches".
   isSearching: boolean;
   isReadOnly: boolean;
-  updateApplication: (id: string, updates: Partial<Application>) => Promise<unknown> | void;
+  updateApplication: (id: string, updates: Partial<Application>) => Promise<string | null>;
   onEdit: (id: string) => void;
 }
 
-export function OutreachQueue({ applications, deletingIds, isSearching, isReadOnly, updateApplication, onEdit }: OutreachQueueProps) {
+export function OutreachQueue({ applications, deletingIds, listLoaded, isSearching, isReadOnly, updateApplication, onEdit }: OutreachQueueProps) {
   const [lookups, setLookups] = useState<Record<string, LookupState>>({});
   // Contacts returned by a lookup but not yet reviewed. Nothing here has been
   // written anywhere; the user must save or discard each one.
   const [pendingContacts, setPendingContacts] = useState<Record<string, FoundContact>>({});
+  // Contacts whose save is in flight. The review panel stays, locked, until it succeeds.
+  const [savingContacts, setSavingContacts] = useState<Record<string, boolean>>({});
   // Domain-corrected re-run state, per application. The typed domain is used
   // for that one lookup only and is never persisted to the Application.
   const [retries, setRetries] = useState<Record<string, RetryState>>({});
@@ -186,8 +190,10 @@ export function OutreachQueue({ applications, deletingIds, isSearching, isReadOn
   async function handleSaveContact(app: Application) {
     const contact = pendingContacts[app.id];
     if (!contact) return;
-    clearReviewState(app.id);
-    await updateApplication(app.id, { contact });
+    setSavingContacts(prev => ({ ...prev, [app.id]: true }));
+    const message = await updateApplication(app.id, { contact });
+    if (message === null) clearReviewState(app.id);
+    setSavingContacts(prev => ({ ...prev, [app.id]: false }));
   }
 
   function handleDiscardContact(appId: string) {
@@ -195,11 +201,12 @@ export function OutreachQueue({ applications, deletingIds, isSearching, isReadOn
   }
 
   if (queue.length === 0) {
+    if (!listLoaded) return null;
     return isSearching ? (
       <div className="outreach-queue__empty">
         <h3>No matches</h3>
         <p className="text-secondary">
-          No queued applications match your search
+          No queued applications match your search. Try a different search.
         </p>
       </div>
     ) : (
@@ -229,6 +236,8 @@ export function OutreachQueue({ applications, deletingIds, isSearching, isReadOn
           const isDeleting = deletingIds.has(app.id);
           const locked = isReadOnly || isDeleting;
           const pendingContact = pendingContacts[app.id];
+          // The update is optimistic, so app.contact is already set while saving.
+          const isSaving = !locked && !!savingContacts[app.id];
           const pendingLinkedinUrl = safeHttpUrl(pendingContact?.linkedinUrl);
           const retry = retries[app.id] || 'idle';
           const domainInput = domainInputs[app.id] || '';
@@ -257,13 +266,13 @@ export function OutreachQueue({ applications, deletingIds, isSearching, isReadOn
                 aria-label="Company domain"
                 placeholder="company.com"
                 value={domainInput}
-                disabled={retry === 'loading'}
+                disabled={retry === 'loading' || isSaving}
                 onChange={e => setDomainInputs(prev => ({ ...prev, [app.id]: e.target.value }))}
               />
               <button
                 type="button"
                 className="tracker-btn tracker-btn--ghost tracker-btn--sm"
-                disabled={retry === 'loading' || !domainInput.trim()}
+                disabled={retry === 'loading' || isSaving || !domainInput.trim()}
                 onClick={() => handleRetryWithDomain(app)}
               >
                 {retry === 'loading' ? 'Looking...' : 'Look up by domain'}
@@ -320,7 +329,7 @@ export function OutreachQueue({ applications, deletingIds, isSearching, isReadOn
                 )}
 
                 <div className="outreach-queue__contact" onClick={e => e.stopPropagation()}>
-                  {contact ? (
+                  {contact && !isSaving ? (
                     <div className="outreach-queue__contact-line tracker-dotlist">
                       <span className="outreach-queue__contact-saved-name">{contact}</span>
                       {app.contact!.role && <span>{app.contact!.role}</span>}
@@ -381,15 +390,15 @@ export function OutreachQueue({ applications, deletingIds, isSearching, isReadOn
                         <button
                           type="button"
                           className="tracker-btn tracker-btn--brand tracker-btn--sm"
-                          disabled={retry === 'loading'}
+                          disabled={retry === 'loading' || isSaving}
                           onClick={() => handleSaveContact(app)}
                         >
-                          Save contact
+                          {isSaving ? 'Saving...' : 'Save contact'}
                         </button>
                         <button
                           type="button"
                           className="tracker-btn tracker-btn--ghost tracker-btn--sm"
-                          disabled={retry === 'loading'}
+                          disabled={retry === 'loading' || isSaving}
                           onClick={() => handleDiscardContact(app.id)}
                         >
                           Discard
