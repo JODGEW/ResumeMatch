@@ -567,7 +567,8 @@ export function InterviewResults() {
       '',
     ];
     if (assessment) {
-      lines.push(`## Assessment: ${assessment.overallScore}% (${assessment.overallRating})`);
+      const rating = assessment.overallRating ? ` (${assessment.overallRating})` : '';
+      lines.push(`## Assessment: ${assessment.overallScore}%${rating}`);
       lines.push('');
       lines.push(assessment.summary);
       lines.push('');
@@ -887,9 +888,14 @@ export function InterviewResults() {
                   <span className="ir-overall__value">
                     <span className="sr-only">Overall score </span>
                     {assessment.overallScore}%
-                    <span className="ir-overall__band" style={{ color: scoreColor(assessment.overallScore) }}>
-                      {assessment.overallRating}
-                    </span>
+                    {assessment.overallRating && (
+                      <span
+                        className={`ir-overall__band${assessment.overallRating.includes(' ') ? ' ir-overall__band--long' : ''}`}
+                        style={{ color: scoreColor(assessment.overallScore) }}
+                      >
+                        {assessment.overallRating}
+                      </span>
+                    )}
                   </span>
                 </div>
               ) : (
