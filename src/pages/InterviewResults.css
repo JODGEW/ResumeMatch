@@ -357,6 +357,14 @@
   letter-spacing: 0;
 }
 
+/* "Needs Improvement" on one line is wider than the ring's 110px inside. */
+.ir-overall__band--long {
+  max-width: 96px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+}
+
 .ir-overall__incomplete-title {
   font-size: 22px;
   font-weight: 590;
