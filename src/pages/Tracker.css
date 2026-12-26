@@ -28,6 +28,8 @@
 
 .tracker-dotlist > * {
   position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tracker-dotlist > * + *::before {
@@ -122,6 +124,51 @@
   color: var(--text-primary);
 }
 
+/* Text button for the rest of a shortened list. */
+.tracker-link-btn {
+  padding: 2px 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 510;
+  color: var(--link);
+  cursor: pointer;
+}
+
+.tracker-link-btn:hover {
+  color: var(--link-hover);
+}
+
+/* ── Being deleted ──────────────────────────────────── */
+/* The record stays in place, faded, until the backend confirms; the "Deleting..."
+   line itself stays readable. Shared by the list, board and outreach views. */
+.tracker-deleting {
+  font-size: 12.5px;
+  font-weight: 590;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.tracker-card--deleting .tracker-card__row {
+  cursor: default;
+}
+
+.tracker-card--deleting .tracker-card__checkbox,
+.tracker-card--deleting .tracker-card__main,
+.tracker-card--deleting .tracker-card__status {
+  opacity: 0.45;
+}
+
+/* As tall as the buttons it replaces, so the rows below do not move. */
+.tracker-card--deleting .tracker-card__actions {
+  min-height: 32px;
+}
+
+.tracker-check:disabled {
+  cursor: default;
+}
+
 /* ── Header ─────────────────────────────────────────── */
 .tracker-header {
   display: flex;
@@ -164,7 +211,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 590;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -257,9 +304,23 @@
 }
 
 .tracker-demo-banner--error {
-  background: var(--pill-danger-bg);
   border-color: var(--pill-danger-border);
   color: var(--pill-danger-text);
+  line-height: 1.45;
+  /* Stays in view under the app header: the action that failed can be far down the list. */
+  position: sticky;
+  top: 72px;
+  z-index: 30;
+  background: linear-gradient(var(--pill-danger-bg), var(--pill-danger-bg)), var(--bg-root);
+}
+
+.tracker-demo-banner--error p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tracker-demo-banner--error p + p {
+  margin-top: 4px;
 }
 
 /* ── Filter chips ───────────────────────────────────── */
@@ -813,7 +874,7 @@
 }
 
 /* Mockup qbtn / ib sizes (12.5px, 32px icon buttons): the 300px actions
-   column holds the widest set (Send Outreach + hint, ···, expand) on one line. */
+   column holds the widest set (Send outreach + hint, ···, expand) on one line. */
 .tracker-quick-btn {
   display: inline-flex;
   align-items: center;
@@ -853,7 +914,7 @@
 }
 
 .tracker-quick-btn__hint {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 510;
   padding-left: 7px;
   border-left: 1px solid rgba(255, 255, 255, 0.28);
@@ -966,7 +1027,7 @@
 }
 
 .tracker-detail__section-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 590;
   letter-spacing: 0.8px;
   text-transform: uppercase;
@@ -1084,9 +1145,9 @@
 .tracker-detail__timeline-step {
   display: inline-flex;
   align-items: center;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 590;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-radius: 9999px;
   white-space: nowrap;
   background: transparent;
@@ -1158,6 +1219,7 @@ button.tracker-detail__timeline-step {
 .tracker-detail__step-hint {
   margin: 6px 0 0;
   font-size: 12px;
+  line-height: 1.45;
   font-weight: 590;
   color: var(--warn);
 }
@@ -1169,6 +1231,7 @@ button.tracker-detail__timeline-step {
 /* "Outreach not needed" explainer under the outreach timeline */
 .tracker-detail__note {
   margin: 8px 0 0;
+  line-height: 1.45;
   font-size: 12.5px;
   color: var(--text-muted);
 }
@@ -1364,7 +1427,7 @@ button.tracker-detail__timeline-step {
 }
 
 .tracker-modal__section-title {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 590;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1434,7 +1497,21 @@ button.tracker-detail__timeline-step {
   display: block;
   margin-top: 6px;
   font-size: 12px;
+  line-height: 1.45;
   color: var(--text-muted);
+}
+
+.tracker-modal__field-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--pill-danger-text);
+}
+
+.tracker-modal__input[aria-invalid="true"],
+.tracker-modal__select[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 /* Optional blocks: plain rows split by a top rule, chevron on the right. */
@@ -1472,10 +1549,10 @@ button.tracker-detail__timeline-step {
   margin-left: auto;
   min-width: 0;
   font-size: 12.5px;
+  line-height: 1.45;
+  text-align: right;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .tracker-modal__disclosure-chevron {
@@ -1521,6 +1598,7 @@ button.tracker-detail__timeline-step {
   padding: 10px 14px;
   border-radius: 8px;
   font-size: 13px;
+  line-height: 1.45;
   color: var(--pill-danger-text);
   background: var(--pill-danger-bg);
   border: 1px solid var(--pill-danger-border);
@@ -1685,6 +1763,10 @@ button.tracker-detail__timeline-step {
   .tracker-card__actions .tracker-quick-btn--more,
   .tracker-card__actions .tracker-btn--icon {
     width: 44px;
+  }
+
+  .tracker-card--deleting .tracker-card__actions {
+    min-height: 44px;
   }
 
   /* Track the row: 20px checkbox + 12px gap. */

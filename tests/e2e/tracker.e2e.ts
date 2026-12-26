@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { expect, test, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 
 import { buildSampleData, type Application } from '../../src/types/tracker'
@@ -282,8 +284,8 @@ function held(): { reply: Promise<Reply>; release: (reply: Reply) => void } {
 }
 
 async function openAddDialog(page: Page, company: string, role: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Add Application', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add Application' })
+  await page.getByRole('button', { name: 'Add application', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add application' })
   await dialog.getByLabel('Company name').fill(company)
   await dialog.getByLabel('Role title').fill(role)
   await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic note to keep')
@@ -347,7 +349,7 @@ test('Add: a duplicate confirmed with "Add anyway" that fails returns to the fil
   await confirm.getByRole('button', { name: 'Add anyway' }).click()
 
   await expect(confirm).toHaveCount(0)
-  await expect(dialog.getByRole('alert')).toHaveText('Failed to add application')
+  await expect(dialog.getByRole('alert')).toHaveText("Couldn't add the application. Check your connection and try again.")
   await expect(dialog.getByLabel('Notes', { exact: true })).toHaveValue('Synthetic note to keep')
   expect(posts.calls).toBe(1)
 })
@@ -382,7 +384,7 @@ test('Edit: when the network is down the list still goes back to the saved value
   await dialog.getByLabel('Company name').fill('Renamed Synthetic')
   await dialog.locator('button[type="submit"]').click()
 
-  await expect(dialog.getByRole('alert')).toHaveText('Failed to update application')
+  await expect(dialog.getByRole('alert')).toHaveText("Couldn't save the change. Check your connection and try again.")
   expect(reloads.calls).toBe(1)
   await expect(row(page, app.companyName)).toHaveCount(1)
   await expect(row(page, 'Renamed Synthetic')).toHaveCount(0)
@@ -393,7 +395,10 @@ test('Edit: when the network is down the list still goes back to the saved value
 const CONTACT = { name: 'Riley Synthetic', role: 'Recruiter', source: 'LinkedIn', email: 'riley@example.com' }
 const WITH_CONTACT: Application = { ...FIXTURE[0], contact: CONTACT }
 
-/** Stores PUTs the way updateApplication does: a missing key changes nothing, contact null removes it. */
+// The fields updateApplication removes when it gets null.
+const REMOVABLE = ['contact', 'response', 'outreachDate', 'followUpDate', 'postingAgeWeeks', 'seniorityFit']
+
+/** Stores PUTs the way updateApplication does: a missing key changes nothing, null removes the fields above. */
 async function installStore(context: BrowserContext, app: Application): Promise<Record<string, unknown>[]> {
   let stored: Record<string, unknown> = toApi(app)
   const puts: Record<string, unknown>[] = []
@@ -405,7 +410,7 @@ async function installStore(context: BrowserContext, app: Application): Promise<
     const body = route.request().postDataJSON() as Record<string, unknown>
     puts.push(body)
     stored = { ...stored, ...body }
-    if (stored.contact === null) delete stored.contact
+    for (const key of REMOVABLE) if (stored[key] === null) delete stored[key]
     return json({ message: 'Application updated', application: stored })
   })
   return puts
@@ -476,7 +481,7 @@ for (const { name, reload } of [{ name: 'the list reloads', reload: true }, { na
     await clearContact(dialog)
     await dialog.locator('button[type="submit"]').click()
 
-    await expect(dialog.getByRole('alert')).toHaveText('Failed to update application')
+    await expect(dialog.getByRole('alert')).toHaveText("Couldn't save the change. Check your connection and try again.")
     await expect(page.locator('.tracker-detail__contact')).toContainText(CONTACT.name)
     await expect(dialog.getByLabel('Contact name')).toHaveValue('')
 
@@ -532,9 +537,9 @@ async function holdDeletes(context: BrowserContext): Promise<{ pending: () => st
   }
 }
 
-/** Fixture companies in the order the page shows them. */
+/** Fixture companies in the order the list shows them. */
 async function shownCompanies(page: Page): Promise<string[]> {
-  const text = await page.locator('body').innerText()
+  const text = await page.locator('.tracker-list').innerText()
   return FIXTURE.map(app => ({ name: app.companyName, at: text.indexOf(app.companyName) }))
     .filter(entry => entry.at >= 0)
     .sort((a, b) => a.at - b.at)
@@ -545,7 +550,26 @@ async function bulkDelete(page: Page, apps: Application[]) {
   for (const app of apps) await row(page, app.companyName).getByRole('checkbox').check()
   await page.getByRole('button', { name: `Delete (${apps.length})`, exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
-  for (const app of apps) await expect(row(page, app.companyName)).toHaveCount(0)
+  for (const app of apps) await expectDeleting(page, app)
+}
+
+/** The record is still in the list, marked, and nothing on it can be used. */
+async function expectDeleting(page: Page, app: Application): Promise<void> {
+  const appRow = row(page, app.companyName)
+  await expect(appRow.getByText('Deleting...', { exact: true })).toBeVisible()
+  await expect(appRow).toHaveAttribute('aria-disabled', 'true')
+  await expect(appRow.getByRole('checkbox')).toBeDisabled()
+  await expect(appRow.getByRole('button')).toHaveCount(0)
+}
+
+/** The record is back to normal. */
+async function expectRestored(page: Page, app: Application): Promise<void> {
+  const appRow = row(page, app.companyName)
+  await expect(appRow).toHaveCount(1)
+  await expect(appRow.getByText('Deleting...')).toHaveCount(0)
+  await expect(appRow).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(appRow.getByRole('checkbox')).toBeEnabled()
+  await expect(appRow.getByRole('button', { name: 'Show details' })).toBeVisible()
 }
 
 /** Companies of the listed fixture ids removed from the original order. */
@@ -560,13 +584,18 @@ test('Bulk delete: only the failed record comes back, in its old place, with the
   const deletes = await holdDeletes(context)
   await bulkDelete(page, [first, failed, last])
   await expect.poll(deletes.pending).toEqual([first.id, failed.id, last.id].sort())
+  expect(await shownCompanies(page)).toEqual(order)
 
   await deletes.answer(first.id, 200)
+  await expect(row(page, first.companyName)).toHaveCount(0)
   await deletes.answer(failed.id, 500)
-  await expect(row(page, failed.companyName)).toHaveCount(1)
+  await expectRestored(page, failed)
+  await expectDeleting(page, last)
   await deletes.answer(last.id, 200)
+  await expect(row(page, last.companyName)).toHaveCount(0)
 
-  await expect(page.getByText('Failed to delete application')).toBeVisible()
+  await expect(page.locator('.tracker-page').getByRole('alert')).toHaveText(
+    `Couldn't delete ${failed.roleTitle} at ${failed.companyName}. Check your connection and try again.`)
   await expect.poll(() => shownCompanies(page)).toEqual(without(order, [first, last]))
 })
 
@@ -581,7 +610,7 @@ for (const reversed of [false, true]) {
 
     for (const app of reversed ? [...pair].reverse() : pair) {
       await deletes.answer(app.id, 500)
-      await expect(row(page, app.companyName)).toHaveCount(1)
+      await expectRestored(page, app)
     }
     expect(await shownCompanies(page)).toEqual(order)
   })
@@ -601,7 +630,341 @@ test('Delete: a failure keeps an edit made to another record in the meantime', a
   await expect(dialog).toHaveCount(0)
 
   await deletes.answer(deleted.id, 500)
-  await expect(row(page, deleted.companyName)).toHaveCount(1)
+  await expectRestored(page, deleted)
   await expect(page.getByText('Edited Synthetic Role').first()).toBeVisible()
   expect(await shownCompanies(page)).toEqual(order)
+})
+
+test('Delete: a slow request keeps the record in place, marked and unusable, until the backend confirms', async ({ context, page }) => {
+  await openTracker(context, page)
+  const order = await shownCompanies(page)
+  const app = FIXTURE.find(a => a.companyName === order[1])!
+  const deletes = await holdDeletes(context)
+  await expect(page.getByRole('button', { name: `All ${FIXTURE.length}` })).toBeVisible()
+  await bulkDelete(page, [app])
+  await expect.poll(deletes.pending).toEqual([app.id])
+
+  await page.waitForTimeout(500)
+  expect(await shownCompanies(page)).toEqual(order)
+  await expect(page.getByRole('button', { name: `All ${FIXTURE.length - 1}` })).toBeVisible()
+  await expect(page.getByText(/selected/)).toHaveCount(0)
+  await row(page, app.companyName).click({ position: { x: 200, y: 12 }, force: true })
+  await expect(page.locator('.tracker-detail')).toHaveCount(0)
+
+  await deletes.answer(app.id, 200)
+  await expect(row(page, app.companyName)).toHaveCount(0)
+  expect(await shownCompanies(page)).toEqual(without(order, [app]))
+})
+
+test('Delete: a single failure restores the record and gives the backend reason', async ({ context, page }) => {
+  await openTracker(context, page)
+  const app = FIXTURE[2]
+  await scriptRoute(context, 'DELETE', { status: 404, body: { error: 'Application not found' } })
+  await row(page, app.companyName).getByRole('button', { name: 'Show details' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+
+  const alert = page.locator('.tracker-page').getByRole('alert')
+  await expect(alert).toHaveText(`Couldn't delete ${app.roleTitle} at ${app.companyName}. Application not found`)
+  await expect(alert).toBeInViewport()
+  await expectRestored(page, app)
+  await expect(page.getByRole('button', { name: `All ${FIXTURE.length}` })).toBeVisible()
+})
+
+test('Delete: board, outreach, filters, reminders and export leave a record being deleted out of use', async ({ context, page }) => {
+  // Overdue follow-up, worth outreach and open: it is in every view and in the reminders.
+  const apps = FIXTURE.map(a => a.outreachStatus === 'sent' ? { ...a, companySize: 'startup' as const } : a)
+  const app = apps.find(a => a.outreachStatus === 'sent')!
+  await openTracker(context, page, apps)
+  await expect(page.getByLabel('Follow-up reminders')).toContainText(app.companyName)
+  await holdDeletes(context)
+  await bulkDelete(page, [app])
+  await expect(page.getByLabel('Follow-up reminders')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Needs follow-up/i }).click()
+  await expect(page.getByRole('button', { name: /^Needs follow-up 0/i })).toBeVisible()
+  await expectDeleting(page, app)
+  await expect(page.getByRole('button', { name: 'CSV' })).toHaveCount(0)
+  await page.getByRole('button', { name: /^All/ }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'CSV' }).click()
+  const csv = readFileSync(await (await download).path(), 'utf8')
+  expect(csv).toContain(FIXTURE[0].companyName)
+  expect(csv).not.toContain(app.companyName)
+
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  const card = page.locator('.kanban__card').filter({ hasText: app.companyName })
+  await expect(card.getByText('Deleting...', { exact: true })).toBeVisible()
+  await expect(card).toHaveAttribute('draggable', 'false')
+  await expect(card.getByRole('button')).toHaveCount(0)
+  await expect(page.locator('.kanban__column', { has: card }).locator('.kanban__column-count')).toHaveText(String(byStatus(app.applicationStatus) - 1))
+  await card.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Outreach', exact: true }).click()
+  const item = page.locator('.outreach-queue__row').filter({ hasText: app.companyName })
+  const rows = await page.locator('.outreach-queue__row').count()
+  await expect(item.getByText('Deleting...', { exact: true })).toBeVisible()
+  await expect(item.getByRole('button')).toHaveCount(0)
+  await expect(page.locator('.outreach-queue__count')).toContainText(`${rows - 1} worth`)
+  await item.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('Delete: a failed edit elsewhere does not bring a deleted record back or undo another edit', async ({ context, page }) => {
+  await openTracker(context, page)
+  const order = await shownCompanies(page)
+  const [deleted, kept, failing] = [1, 2, 3].map(i => FIXTURE.find(app => app.companyName === order[i])!)
+  const deletes = await holdDeletes(context)
+  await bulkDelete(page, [deleted])
+
+  let dialog = await openEditDialog(page, kept)
+  await dialog.getByLabel('Role title').fill('Edited Synthetic Role')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+  await row(page, kept.companyName).getByRole('button', { name: 'Show details' }).click()
+
+  // The failed save reloads the list; the stub still answers with the original records.
+  await scriptRoute(context, 'PUT', { status: 500, body: {} })
+  const reload = held()
+  const gets = await scriptRoute(context, 'GET', reload.reply)
+  dialog = await openEditDialog(page, failing)
+  await dialog.getByLabel('Role title').fill('Never saved')
+  await dialog.locator('button[type="submit"]').click()
+  await expect.poll(() => gets.calls).toBe(1)
+  await deletes.answer(deleted.id, 200)
+  await expect(page.locator('.tracker-list').getByText(deleted.companyName)).toHaveCount(0)
+  reload.release({ status: 200, body: { applications: FIXTURE.map(toApi), count: FIXTURE.length } })
+  await expect(dialog.getByRole('alert')).toBeVisible()
+
+  await expect(page.locator('.tracker-list').getByText(failing.roleTitle, { exact: true })).toHaveCount(1)
+  await expect(page.locator('.tracker-list').getByText('Edited Synthetic Role')).toHaveCount(1)
+  await expect(page.locator('.tracker-list').getByText(deleted.companyName)).toHaveCount(0)
+})
+
+// Clearing optional fields while editing: null goes out, only for what was cleared.
+const FILLED: Application = {
+  ...FIXTURE[0], outreachStatus: 'sent', outreachDate: '2026-03-02', followUpDate: '2026-03-09', postingAgeWeeks: 2, seniorityFit: 'mid',
+  response: { date: '2026-03-05', type: 'negative', notes: 'Role was filled', nextStep: 'Ask again in June' },
+}
+const CLEARABLE = ['postingAgeWeeks', 'seniorityFit', 'outreachDate', 'followUpDate', 'response']
+
+async function submit(dialog: Locator): Promise<void> {
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+}
+
+test('Edit: clearing the optional fields sends null and they stay empty after a reload', async ({ context, page }) => {
+  await openTracker(context, page, [FILLED])
+  const puts = await installStore(context, FILLED)
+  let dialog = await openEditDialog(page, FILLED)
+  await dialog.getByLabel('Posting age').selectOption('')
+  await dialog.getByLabel('Seniority fit').selectOption('')
+  await dialog.getByLabel('Outreach date').fill('')
+  await dialog.getByLabel('Follow-up due date').fill('')
+  await dialog.getByLabel('Response type').selectOption({ label: 'No reply yet' })
+  for (const label of ['Response date', 'Reply notes', 'Next step']) await dialog.getByLabel(label).fill('')
+  await submit(dialog)
+  expect(puts).toHaveLength(1)
+  for (const key of CLEARABLE) expect(puts[0]).toHaveProperty(key, null)
+
+  // Already gone: the next edit has nothing to remove.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic second edit')
+  await submit(dialog)
+  for (const key of CLEARABLE) expect(puts[1]).not.toHaveProperty(key)
+
+  await page.reload()
+  dialog = await openEditDialog(page, FILLED)
+  for (const name of ['Company context', 'Outreach', 'Response']) {
+    const header = dialog.getByRole('button', { name: new RegExp(`^${name}`) })
+    if (await header.getAttribute('aria-expanded') === 'false') await header.click()
+  }
+  for (const label of ['Posting age', 'Seniority fit', 'Outreach date', 'Follow-up due date', 'Response type', 'Response date', 'Reply notes', 'Next step']) {
+    await expect(dialog.getByLabel(label)).toHaveValue('')
+  }
+})
+
+test('Edit: fields that were not cleared go out unchanged', async ({ context, page }) => {
+  await openTracker(context, page, [FILLED])
+  const puts = await installStore(context, FILLED)
+  const dialog = await openEditDialog(page, FILLED)
+  await dialog.getByLabel('Seniority fit').selectOption('')
+  await submit(dialog)
+  const { id, createdAt, updatedAt, outreachWorth, ...sent } = FILLED
+  void id; void createdAt; void updatedAt; void outreachWorth
+  expect(puts).toEqual([{ ...sent, seniorityFit: null }])
+})
+
+test('Add: no reply by default, and nothing empty goes out as null', async ({ context, page }) => {
+  const writes = await openTracker(context, page)
+  const dialog = await openAddDialog(page, 'Northwind Synthetic', 'QA Engineer')
+  for (const name of ['Company context', 'Outreach', 'Response']) await dialog.getByRole('button', { name: new RegExp(`^${name}`) }).click()
+  const type = dialog.getByLabel('Response type')
+  await expect(type).toHaveValue('')
+  await expect(type.locator('option')).toHaveText(['No reply yet', 'Positive', 'Negative', 'Referral', 'No Response'])
+  await dialog.getByLabel('Posting age').selectOption({ index: 1 })
+  await dialog.getByLabel('Posting age').selectOption('')
+  await dialog.getByLabel('Outreach date').fill('2026-03-02')
+  await dialog.getByLabel('Outreach date').fill('')
+  await dialog.getByLabel('Reply notes').fill('Typo')
+  await dialog.getByLabel('Reply notes').fill('')
+  await submit(dialog)
+  expect(writes).toHaveLength(1)
+  for (const key of CLEARABLE) expect(writes[0].body).not.toHaveProperty(key)
+  expect(Object.values(writes[0].body as object)).not.toContain(null)
+})
+
+for (const [label, value] of [['Response date', '2026-03-05'], ['Reply notes', 'Asked for a portfolio'], ['Next step', 'Send portfolio']]) {
+  test(`Add: a reply with only "${label}" asks for its type and sends nothing`, async ({ context, page }) => {
+    const writes = await openTracker(context, page)
+    const dialog = await openAddDialog(page, 'Northwind Synthetic', 'QA Engineer')
+    const header = dialog.getByRole('button', { name: /^Response/ })
+    await header.click()
+    await dialog.getByLabel(label).fill(value)
+    // Collapsed on submit: it opens again with the message.
+    await header.click()
+    await dialog.locator('button[type="submit"]').click()
+
+    await expect(dialog.getByRole('alert')).toHaveText('Choose a response type, or clear the other reply fields.')
+    await expect(dialog.getByLabel('Response type')).toBeFocused()
+    await expect(dialog.getByLabel(label)).toHaveValue(value)
+    expect(writes).toEqual([])
+
+    await dialog.getByLabel('Response type').selectOption('positive')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await submit(dialog)
+    expect(writes).toHaveLength(1)
+    expect((writes[0].body as Application).response).toMatchObject({ type: 'positive' })
+  })
+}
+
+test('Edit: an old reply without a type does not block other changes and is not sent', async ({ context, page }) => {
+  const app = { ...FIXTURE[0], response: { notes: 'Asked for a portfolio' } } as Application
+  await openTracker(context, page, [app])
+  const puts = await installStore(context, app)
+  const dialog = await openEditDialog(page, app)
+  await dialog.getByLabel('Role title').fill('Edited Synthetic Role')
+  await submit(dialog)
+  expect(puts).toHaveLength(1)
+  expect(puts[0]).not.toHaveProperty('response')
+  await expect(page.locator('.tracker-detail__response')).toHaveText('Asked for a portfolio')
+})
+
+// Match %: whole numbers from 0 to 100, and never a silently changed value.
+const MATCH_ERROR = 'Enter a whole number from 0 to 100.'
+
+for (const text of ['72.5', '101', '-5', '7e1', 'abc']) {
+  test(`Match %: "${text}" stays as typed, is explained and cannot be saved`, async ({ context, page }) => {
+    const app = FIXTURE[0]
+    await openTracker(context, page, [app])
+    const puts = await installStore(context, app)
+    const dialog = await openEditDialog(page, app)
+    const input = dialog.getByLabel('Match %')
+    await input.fill('')
+    await input.pressSequentially(text)
+    await expect(input).toHaveValue(text)
+    await expect(dialog.getByRole('alert')).toHaveText(MATCH_ERROR)
+
+    // The same with the section collapsed.
+    await dialog.getByRole('button', { name: /^Match assessment/ }).click()
+    await expect(input).toHaveCount(0)
+    await dialog.locator('button[type="submit"]').click()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(text)
+    await expect(dialog.getByRole('alert')).toHaveText(MATCH_ERROR)
+    expect(puts).toEqual([])
+
+    await input.fill('73')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await submit(dialog)
+    expect(puts[0].skillMatch).toEqual({ ...app.skillMatch, matchPercentage: 73 })
+  })
+}
+
+test('at 390px the Match % message is in view while typing and after a refused save', async ({ context, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openTracker(context, page, [FIXTURE[0]])
+  const dialog = await openEditDialog(page, FIXTURE[0])
+  await dialog.getByLabel('Match %').fill('72.5')
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
+  await dialog.getByRole('button', { name: /^Match assessment/ }).click()
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
+})
+
+test('Match %: an old decimal does not block saving another field', async ({ context, page }) => {
+  const app: Application = { ...FIXTURE[0], skillMatch: { ...FIXTURE[0].skillMatch, matchPercentage: 72.5 } }
+  await openTracker(context, page, [app])
+  const puts = await installStore(context, app)
+  const dialog = await openEditDialog(page, app)
+  await expect(dialog.getByLabel('Match %')).toHaveValue('72.5')
+  await dialog.getByLabel('Role title').fill('Edited Synthetic Role')
+  await submit(dialog)
+  expect(puts).toHaveLength(1)
+  expect(puts[0]).toMatchObject({ roleTitle: 'Edited Synthetic Role', skillMatch: { matchPercentage: 72.5 } })
+})
+
+test('a contact with only an email shows the email in every view', async ({ context, page }) => {
+  const email = 'riley.synthetic@example.com'
+  // Sent long ago with no reply: in the reminders, and in the outreach list.
+  const app: Application = { ...FIXTURE.find(a => a.outreachStatus === 'sent')!, companySize: 'startup', contact: { name: '', role: 'Recruiter', source: '', email } }
+  await openTracker(context, page, [app])
+
+  await expect(row(page, app.companyName).getByText(email)).toHaveText(`${email}, Recruiter`)
+  await expect(row(page, app.companyName).getByText(email)).toHaveCount(1)
+  await expect(page.getByLabel('Follow-up reminders')).toContainText(`${app.companyName} (${email})`)
+  await expect(page.getByText('No contact')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await expect(page.locator('.kanban__card-contact')).toHaveText(email)
+
+  await page.getByRole('button', { name: 'Outreach', exact: true }).click()
+  await expect(page.locator('.outreach-queue__contact-line > *')).toHaveText([email, 'Recruiter'])
+  await expect(page.getByRole('button', { name: 'Find contact' })).toHaveCount(0)
+})
+
+test('a failed save shows its error in the dialog only; a failed quick action shows it on the page', async ({ context, page }) => {
+  await openTracker(context, page)
+  await scriptRoute(context, 'POST', { status: 500, body: {} })
+  await scriptRoute(context, 'PUT', { status: 500, body: {} }, { status: 500, body: {} })
+  const error = "Couldn't save the change. Check your connection and try again."
+
+  let dialog = await openAddDialog(page, 'Northwind Synthetic', 'QA Engineer')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(page.getByText(/^Couldn't/)).toHaveCount(1)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByText(/^Couldn't/)).toHaveCount(0)
+
+  dialog = await openEditDialog(page, FIXTURE[0])
+  await dialog.getByLabel('Role title').fill('Edited Synthetic Role')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog.getByRole('alert')).toHaveText(error)
+  await expect(page.getByText(error)).toHaveCount(1)
+  await expect(dialog.getByLabel('Role title')).toHaveValue('Edited Synthetic Role')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click()
+
+  await row(page, FIXTURE[0].companyName).getByRole('button', { name: 'Offer', exact: true }).click()
+  await expect(page.locator('.tracker-page').getByRole('alert')).toHaveText(error)
+})
+
+test('the worth-outreach hints are the same before and after a reload', async ({ context, page }) => {
+  // The backend stores outreachWorth: false for every record.
+  const app: Application = { ...FIXTURE[0], applicationStatus: 'applied', outreachStatus: 'not_started', outreachWorth: false, response: undefined }
+  await openTracker(context, page, [app])
+  await installStore(context, app)
+  const hint = page.locator('.tracker-quick-btn__hint')
+  await expect(hint).toHaveText('Worth outreach')
+  await row(page, app.companyName).getByRole('button', { name: 'Show details' }).click()
+  const nudge = page.locator('.tracker-detail__step-hint').last()
+  await expect(nudge).toHaveText('Worth outreach. Start now.')
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit Application' })
+  await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic edit')
+  await submit(dialog)
+  await expect(hint).toHaveText('Worth outreach')
+  await expect(nudge).toHaveText('Worth outreach. Start now.')
 })

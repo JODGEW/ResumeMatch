@@ -211,4 +211,28 @@ describe('syncLocalApplications', () => {
     expect(JSON.stringify(warn.mock.calls)).toContain('Network Error');
     expect(JSON.stringify(warn.mock.calls)).not.toContain('Globex');
   });
+
+  it.each([
+    ['notes', { notes: 'Asked for a portfolio' }],
+    ['a date', { date: '2026-03-14' }],
+    ['a next step', { nextStep: 'Send portfolio' }],
+  ])('sends an old reply with %s but no type as positive', async (_, response) => {
+    seed([{ ...app('Acme'), response }] as Application[]);
+    failFor();
+
+    await syncLocalApplications([], ME);
+
+    expect(createApplication.mock.calls[0][0].response).toEqual({ ...response, type: 'positive' });
+  });
+
+  it('leaves a typed, an empty and a missing reply as they are', async () => {
+    const typed = { type: 'negative', date: '', notes: 'Role was filled' };
+    const empty = { date: '', notes: '' };
+    seed([{ ...app('Acme'), response: typed }, { ...app('Globex'), response: empty }, app('Initech')] as Application[]);
+    failFor();
+
+    await syncLocalApplications([], ME);
+
+    expect(createApplication.mock.calls.map(([payload]) => payload.response)).toEqual([typed, empty, undefined]);
+  });
 });

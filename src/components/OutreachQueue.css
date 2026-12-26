@@ -67,6 +67,15 @@
   cursor: pointer;
 }
 
+/* Being deleted: faded in place, with a readable "Deleting..." line. */
+.outreach-queue__row--deleting > :not(.tracker-deleting) {
+  opacity: 0.45;
+}
+
+.outreach-queue__row--deleting .tracker-deleting {
+  grid-column: 2;
+}
+
 .outreach-queue__rank {
   font-family: var(--font-mono);
   font-size: 12px;

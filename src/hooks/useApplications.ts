@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type { Application } from '../types/tracker';
 import { SAMPLE_DATA, calculateOutreachScore } from '../types/tracker';
@@ -12,6 +12,11 @@ const MIGRATION_OWNER_KEY = 'resumematch_tracker_migration_owner';
 // True while a migration loop runs in this page. Leaving Tracker does not cancel
 // the loop, so a remount must not start a second one over the same records.
 let migrationInFlight = false;
+
+// The backend never recomputes outreachWorth, so what it returns is not used.
+function withWorth(app: Application): Application {
+  return { ...app, outreachWorth: calculateOutreachScore(app).worth };
+}
 
 /**
  * Migrate legacy localStorage applications to the API and return the list to show.
@@ -51,6 +56,12 @@ export async function syncLocalApplications(remote: Application[], userEmail: st
       void createdAt;
       void updatedAt;
       void outreachWorth;
+      // An old form could store a reply without a type while showing "Positive";
+      // the backend refuses a reply without one.
+      const reply = payload.response;
+      if (reply && !reply.type && (reply.date || reply.notes || reply.nextStep)) {
+        payload.response = { ...reply, type: 'positive' };
+      }
       const created = await api.createApplication(payload);
       remaining = remaining.filter(r => r !== app);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
@@ -69,21 +80,19 @@ export async function syncLocalApplications(remote: Application[], userEmail: st
   return [...migrated, ...remote];
 }
 
+const NONE_DELETING: ReadonlySet<string> = new Set();
+
 export function useApplications() {
   const { user } = useAuth();
   const userEmail = user?.email;
   const isDemo = userEmail === 'demo123@resumeapp.com';
 
   const [applications, setApplications] = useState<Application[]>([]);
-  // Records with a delete request in flight: hidden, but kept in the list so that
-  // a failed delete shows its record again in place, with nothing else touched.
-  const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
-  const visibleApplications = useMemo(
-    () => applications.filter(app => !deletingIds.has(app.id)),
-    [applications, deletingIds],
-  );
+  // Records with a delete request in flight. They stay in the list, for the page to
+  // mark in place, until the backend confirms.
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(NONE_DELETING);
   const [isLoading, setIsLoading] = useState(!isDemo);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const hasFetched = useRef(false);
 
   // Fetch applications from API on mount (non-demo only)
@@ -94,9 +103,9 @@ export function useApplications() {
     async function fetchAndMigrate(email: string) {
       try {
         const remote = await api.getApplications();
-        setApplications(await syncLocalApplications(remote, email));
+        setApplications(await syncLocalApplications(remote.map(withWorth), email));
       } catch (err) {
-        setError(extractApiErrorMessage(err, 'Failed to load applications'));
+        setLoadError(extractApiErrorMessage(err, "Couldn't load your applications. Refresh the page to try again."));
       } finally {
         setIsLoading(false);
       }
@@ -105,8 +114,8 @@ export function useApplications() {
     fetchAndMigrate(userEmail);
   }, [isDemo, userEmail]);
 
-  // addApplication and updateApplication resolve to null once saved, or to the
-  // message to show when the request failed.
+  // Each write resolves to null once saved, or to the message to show when the
+  // request failed. The caller decides where to show it.
   const addApplication = useCallback(async (
     data: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'outreachWorth'>,
   ): Promise<string | null> => {
@@ -114,12 +123,9 @@ export function useApplications() {
       const created = await api.createApplication(data);
       created.outreachWorth = calculateOutreachScore(created).worth;
       setApplications(prev => [created, ...prev]);
-      setError(null);
       return null;
     } catch (err) {
-      const message = extractApiErrorMessage(err, 'Failed to add application');
-      setError(message);
-      return message;
+      return extractApiErrorMessage(err, "Couldn't add the application. Check your connection and try again.");
     }
   }, []);
 
@@ -147,23 +153,20 @@ export function useApplications() {
       resolvedEnriched = { ...enriched };
       return prev.map(app => {
         if (app.id !== id) return app;
-        const updated = { ...app, ...enriched, updatedAt: new Date().toISOString() };
-        updated.outreachWorth = calculateOutreachScore(updated).worth;
-        return updated;
+        return withWorth({ ...app, ...enriched, updatedAt: new Date().toISOString() });
       });
     });
 
     try {
       await api.updateApplication(id, resolvedEnriched);
-      setError(null);
       return null;
     } catch (err) {
-      // Revert on failure — re-fetch from server
-      const message = extractApiErrorMessage(err, 'Failed to update application');
-      setError(message);
+      const message = extractApiErrorMessage(err, "Couldn't save the change. Check your connection and try again.");
       try {
-        const remote = await api.getApplications();
-        setApplications(remote);
+        // Revert to what the server has, for this record only: the others may have
+        // edits in flight, or have been deleted since the server answered.
+        const saved = (await api.getApplications()).find(app => app.id === id);
+        setApplications(prev => prev.flatMap(app => app.id !== id ? [app] : saved ? [withWorth(saved)] : []));
       } catch {
         // Re-fetch failed too (e.g. offline): put back only the fields this update changed.
         const before = previous;
@@ -172,9 +175,7 @@ export function useApplications() {
           const restored = Object.fromEntries(changed.map(key => [key, before[key]]));
           setApplications(prev => prev.map(app => {
             if (app.id !== id) return app;
-            const reverted = { ...app, ...restored, updatedAt: before.updatedAt };
-            reverted.outreachWorth = calculateOutreachScore(reverted).worth;
-            return reverted;
+            return withWorth({ ...app, ...restored, updatedAt: before.updatedAt });
           }));
         }
       }
@@ -182,25 +183,22 @@ export function useApplications() {
     }
   }, []);
 
-  const deleteApplication = useCallback(async (id: string) => {
-    // Optimistic delete
+  const deleteApplication = useCallback(async (id: string): Promise<string | null> => {
     setDeletingIds(ids => new Set(ids).add(id));
-    // Cleared here, not on success: in a bulk delete, a later success would
-    // remove the reason why another record came back.
-    setError(null);
-
+    let message: string | null = null;
     try {
       await api.deleteApplication(id);
       setApplications(apps => apps.filter(app => app.id !== id));
     } catch (err) {
-      setError(extractApiErrorMessage(err, 'Failed to delete application'));
+      message = extractApiErrorMessage(err, 'Check your connection and try again.');
     }
     setDeletingIds(ids => new Set([...ids].filter(other => other !== id)));
+    return message;
   }, []);
 
   const noopAddApplication = useCallback(async () => null, []);
   const noopUpdateApplication = useCallback(async () => null, []);
-  const noopDeleteApplication = useCallback(async () => {}, []);
+  const noopDeleteApplication = useCallback(async () => null, []);
 
   // Demo mode: return sample data with no API calls
   if (isDemo) {
@@ -208,7 +206,8 @@ export function useApplications() {
       applications: SAMPLE_DATA,
       isReadOnly: true,
       isLoading: false,
-      error: null,
+      loadError: null,
+      deletingIds: NONE_DELETING,
       addApplication: noopAddApplication,
       updateApplication: noopUpdateApplication,
       deleteApplication: noopDeleteApplication,
@@ -216,10 +215,11 @@ export function useApplications() {
   }
 
   return {
-    applications: visibleApplications,
+    applications,
     isReadOnly: false,
     isLoading,
-    error,
+    loadError,
+    deletingIds,
     addApplication,
     updateApplication,
     deleteApplication,

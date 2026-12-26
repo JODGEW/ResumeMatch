@@ -18,7 +18,7 @@ const SCORED = [
   'Technical skills & tools vs. the role',
   'Keyword coverage',
   'Experience & seniority fit',
-  'ATS-friendly resume formatting',
+  'Soft skills',
 ];
 
 interface LastResumeMetadata {

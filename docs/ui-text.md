@@ -75,7 +75,7 @@ These may break sections 2 to 4:
 
 Text that breaks a rule and is not in the screen you are changing stays as it is. Fix it when you change that screen. Do not start a repo-wide rewrite.
 
-Known old text: several buttons in title case ("Start Interview", "View Resume", "Analyze Resume"). Release checks and browser tests look some of them up by name. Tracker, its board view and the theme button still have dashes.
+Known old text: several buttons in title case ("Start Interview", "View Resume", "Analyze Resume"). Release checks and browser tests look some of them up by name. In Tracker, the status names ("Not Applied", "Followed Up", "No Response") are in title case, and the quick actions "Replied", "Interviewing" and "Offer" do not start with a verb.
 
 ## 8. Checks
 

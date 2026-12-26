@@ -112,6 +112,15 @@
   cursor: default;
 }
 
+/* Being deleted: faded in place, with a readable "Deleting..." line. */
+.kanban__card--deleting > :not(.tracker-deleting) {
+  opacity: 0.45;
+}
+
+.kanban__card--deleting .tracker-deleting {
+  margin-top: 6px;
+}
+
 .kanban__card--dragging {
   opacity: 0.4;
   transform: scale(0.97);
@@ -175,9 +184,7 @@
   font-size: 12.5px;
   color: var(--text-secondary);
   margin-bottom: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .kanban__card-tags {
@@ -186,6 +193,7 @@
 }
 
 .kanban__card-contact {
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 2px;
