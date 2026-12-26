@@ -388,3 +388,129 @@ test('Edit: when the network is down the list still goes back to the saved value
   await expect(row(page, 'Renamed Synthetic')).toHaveCount(0)
   await expect(dialog.getByLabel('Company name')).toHaveValue('Renamed Synthetic')
 })
+
+// Clearing the contact while editing (M14). The backend removes it only for an explicit null.
+const CONTACT = { name: 'Riley Synthetic', role: 'Recruiter', source: 'LinkedIn', email: 'riley@example.com' }
+const WITH_CONTACT: Application = { ...FIXTURE[0], contact: CONTACT }
+
+/** Stores PUTs the way updateApplication does: a missing key changes nothing, contact null removes it. */
+async function installStore(context: BrowserContext, app: Application): Promise<Record<string, unknown>[]> {
+  let stored: Record<string, unknown> = toApi(app)
+  const puts: Record<string, unknown>[] = []
+  await context.route('https://api.qa.invalid/applications**', route => {
+    const method = route.request().method()
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (method === 'GET') return json({ applications: [stored], count: 1 })
+    if (method !== 'PUT') return route.fallback()
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    puts.push(body)
+    stored = { ...stored, ...body }
+    if (stored.contact === null) delete stored.contact
+    return json({ message: 'Application updated', application: stored })
+  })
+  return puts
+}
+
+async function clearContact(dialog: Locator): Promise<void> {
+  for (const label of ['Contact name', 'Contact role', 'Email', 'Source']) await dialog.getByLabel(label, { exact: true }).fill('')
+}
+
+test('Edit: clearing the contact sends null, updates the list and stays cleared after a reload', async ({ context, page }) => {
+  await openTracker(context, page, [WITH_CONTACT])
+  const puts = await installStore(context, WITH_CONTACT)
+  await expect(page.getByText(CONTACT.email)).toHaveCount(1)
+  const dialog = await openEditDialog(page, WITH_CONTACT)
+  await clearContact(dialog)
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+
+  expect(puts).toHaveLength(1)
+  expect(puts[0]).toHaveProperty('contact', null)
+  await expect(page.getByText(CONTACT.name)).toHaveCount(0)
+  await expect(page.getByText(CONTACT.email)).toHaveCount(0)
+
+  // It is gone now, so a second edit has nothing to remove.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic second edit')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+  expect(puts).toHaveLength(2)
+  expect(puts[1]).not.toHaveProperty('contact')
+
+  await page.reload()
+  await expect(row(page, WITH_CONTACT.companyName)).toHaveCount(1)
+  await expect(page.getByText(CONTACT.name)).toHaveCount(0)
+})
+
+test('Edit: contact null is not sent when there was no contact, or when it is kept', async ({ context, page }) => {
+  const without: Application = { ...FIXTURE[0], contact: undefined }
+  await openTracker(context, page, [without])
+  let puts = await installStore(context, without)
+  let dialog = await openEditDialog(page, without)
+  await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic edit')
+  // Typed and emptied again: still nothing to remove.
+  await dialog.getByRole('button', { name: /^Contact/ }).click()
+  await dialog.getByLabel('Contact name').fill('Typo')
+  await dialog.getByLabel('Contact name').fill('')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+  expect(puts).toHaveLength(1)
+  expect(puts[0]).not.toHaveProperty('contact')
+
+  puts = await installStore(context, WITH_CONTACT)
+  await page.reload()
+  dialog = await openEditDialog(page, WITH_CONTACT)
+  await dialog.getByLabel('Notes', { exact: true }).fill('Synthetic edit')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+  expect(puts[0]).toHaveProperty('contact', CONTACT)
+})
+
+for (const { name, reload } of [{ name: 'the list reloads', reload: true }, { name: 'the reload fails too', reload: false }]) {
+  test(`Edit: a failed save brings the cleared contact back when ${name}; a retry still sends null`, async ({ context, page }) => {
+    await openTracker(context, page, [WITH_CONTACT])
+    const puts = await installStore(context, WITH_CONTACT)
+    await scriptRoute(context, 'PUT', { status: 500, body: { error: 'Internal server error' } })
+    if (!reload) await scriptRoute(context, 'GET', 'network-error')
+    const dialog = await openEditDialog(page, WITH_CONTACT)
+    await clearContact(dialog)
+    await dialog.locator('button[type="submit"]').click()
+
+    await expect(dialog.getByRole('alert')).toHaveText('Failed to update application')
+    await expect(page.locator('.tracker-detail__contact')).toContainText(CONTACT.name)
+    await expect(dialog.getByLabel('Contact name')).toHaveValue('')
+
+    await dialog.locator('button[type="submit"]').click()
+    await expect(dialog).toHaveCount(0)
+    expect(puts).toHaveLength(1)
+    expect(puts[0]).toHaveProperty('contact', null)
+    await expect(page.getByText(CONTACT.name)).toHaveCount(0)
+  })
+}
+
+test('Add: a contact typed and cleared again is left out of the request', async ({ context, page }) => {
+  const writes = await openTracker(context, page)
+  const dialog = await openAddDialog(page, 'Northwind Synthetic', 'QA Engineer')
+  await dialog.getByRole('button', { name: /^Contact/ }).click()
+  await dialog.getByLabel('Contact name').fill('Typo')
+  await dialog.getByLabel('Contact name').fill('')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes).toHaveLength(1)
+  expect(writes[0].body).not.toHaveProperty('contact')
+})
+
+for (const { name, response, summary } of [
+  { name: 'with a date', response: { date: '2026-03-05', notes: 'Asked for a portfolio' }, summary: 'Mar 5' },
+  { name: 'with notes only', response: { notes: 'Asked for a portfolio' }, summary: 'optional' },
+]) {
+  test(`Edit: the reply summary leaves out a missing type: ${name}`, async ({ context, page }) => {
+    const app = { ...FIXTURE[0], response } as Application
+    await openTracker(context, page, [app])
+    const dialog = await openEditDialog(page, app)
+    const header = dialog.getByRole('button', { name: /^Response/ })
+    await expect(header).toContainText(summary)
+    await expect(header).not.toContainText('undefined')
+    await expect(header).not.toContainText('·')
+  })
+}

@@ -28,7 +28,7 @@ export interface Application {
     email?: string;
     linkedinUrl?: string;
     source: string;
-  };
+  } | null; // null in an update removes the stored contact
 
   outreachStatus:
     | 'not_started'

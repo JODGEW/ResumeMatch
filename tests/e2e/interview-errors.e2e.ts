@@ -190,3 +190,62 @@ test('timer ends mid-answer and the submit succeeds: no notice', async ({ contex
   expect(backend.calls).toContain('POST /interview/turn')
   await expect(page.getByText(LAST_ANSWER)).toHaveCount(0)
 })
+
+// A submit that fails while the interview is still running.
+test('a failed submit shows the answer with a copy button until a new answer is saved', async ({ context, page }) => {
+  const logs = collectConsole(page)
+  let turns = 0
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const backend = await openInterview(context, page, {
+    transcript: LAST_ANSWER,
+    turn: async () => {
+      if (++turns === 1) return { status: 500, body: {} }
+      await held
+      return { status: 200, body: { question: 'What happened next?', closingKind: null, feedback: null, fillerWords: null } }
+    },
+  })
+  const notice = page.getByRole('status').filter({ hasText: "Your last answer wasn't saved" })
+  await startSpeaking(page)
+  await expect(notice).toHaveCount(0)
+  await page.keyboard.up('Space')
+
+  await expect(page.getByRole('alert')).toHaveText('Failed to get next question')
+  await expect(notice).toContainText(LAST_ANSWER)
+  await notice.getByRole('button', { name: 'Copy answer' }).click()
+  await expect(notice.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LAST_ANSWER)
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(LAST_ANSWER)
+
+  // Still there while the second attempt is recorded and sent; gone once it is saved.
+  backend.transcript = 'A second synthetic answer.'
+  await startSpeaking(page)
+  await expect(notice).toContainText(LAST_ANSWER)
+  await page.keyboard.up('Space')
+  await expect(page.getByText('Processing your answer...')).toBeVisible()
+  await expect(notice).toContainText(LAST_ANSWER)
+  release()
+  await expect(page.getByText('What happened next?')).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  expect(logs.join('\n')).not.toContain(LAST_ANSWER)
+
+  // The saved answer cleared it for the results page as well.
+  await page.getByRole('button', { name: 'End interview' }).click()
+  await page.waitForURL(`**/interview/results/${SESSION_ID}`)
+  await expect(page.getByText('Synthetic summary.')).toBeVisible()
+  await expect(page.getByText("Your last answer wasn't saved")).toHaveCount(0)
+})
+
+test('a second failed submit replaces the text in the notice', async ({ context, page }) => {
+  const backend = await openInterview(context, page, { transcript: LAST_ANSWER })
+  const notice = page.getByRole('status').filter({ hasText: "Your last answer wasn't saved" })
+  await startSpeaking(page)
+  await page.keyboard.up('Space')
+  await expect(notice).toContainText(LAST_ANSWER)
+
+  backend.transcript = 'A second synthetic answer.'
+  await startSpeaking(page)
+  await page.keyboard.up('Space')
+  await expect(notice).toContainText('A second synthetic answer.')
+  await expect(notice).not.toContainText(LAST_ANSWER)
+})

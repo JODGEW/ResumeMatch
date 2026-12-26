@@ -6,6 +6,7 @@ import { useMicrophoneLevel } from '../hooks/useMicrophoneLevel';
 import { LogoMark } from '../components/LogoMark';
 import { Mascot, type MascotState } from '../components/Mascot';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UnsavedAnswerNotice } from '../components/UnsavedAnswerNotice';
 import { extractApiErrorMessage } from '../api/errors';
 import {
   startInterview,
@@ -145,6 +146,8 @@ export function Interview() {
   // Text of the latest answer the backend refused or never received. Handed to the
   // results page through navigation state only: never logged, never in localStorage.
   const unsavedAnswerRef = useRef('');
+  // The same text, shown on this page until a later answer is saved.
+  const [unsavedAnswer, setUnsavedAnswer] = useState('');
   const endingRef = useRef(false);
 
   const {
@@ -550,10 +553,11 @@ export function Interview() {
   const sendAnswer = useCallback((userAnswer: string, turn: number) => {
     const request = submitTurn({ sessionId, userAnswer, turnNumber: turn });
     submitInFlightRef.current = request;
-    request.then(
-      () => { unsavedAnswerRef.current = ''; },
-      () => { unsavedAnswerRef.current = userAnswer; },
-    );
+    const setUnsaved = (text: string) => {
+      unsavedAnswerRef.current = text;
+      setUnsavedAnswer(text);
+    };
+    request.then(() => setUnsaved(''), () => setUnsaved(userAnswer));
     return request;
   }, [sessionId]);
 
@@ -1290,6 +1294,14 @@ export function Interview() {
         <div className="interview-error animate-in" role="alert">
           <p>{activeError}</p>
         </div>
+      )}
+
+      {unsavedAnswer && (
+        <UnsavedAnswerNotice
+          answer={unsavedAnswer}
+          role="status"
+          detail="It couldn't be submitted. Copy it if you want to keep it, then answer the question again."
+        />
       )}
 
       {savingFinalAnswer && (

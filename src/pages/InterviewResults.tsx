@@ -7,6 +7,7 @@ import { clearInterviewPointer } from '../utils/interviewPointer';
 import { scoreColor } from '../utils/interviewScore';
 import { formatDuration } from '../utils/interviewFormat';
 import { useAuth } from '../auth/AuthContext';
+import { UnsavedAnswerNotice } from '../components/UnsavedAnswerNotice';
 import { SignupPromptModal } from '../components/SignupPromptModal';
 import { SAMPLE_INTERVIEW_SESSION, SAMPLE_INTERVIEW_SESSION_ID } from '../types/sampleInterviewSession';
 import './InterviewResults.css';
@@ -298,41 +299,16 @@ function getTurnDetailLines(turn: TranscriptTurn): string[] {
   return lines;
 }
 
-/** Shown when the interview ended but its last answer never reached the backend. */
-function UnsavedAnswerNotice({ answer }: { answer: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_RESET_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  function copyAnswer() {
-    // If the browser refuses, the text stays on screen to select by hand.
-    navigator.clipboard.writeText(answer).then(() => setCopied(true), () => {});
-  }
-
-  return (
-    <div className="ir-state-banner ir-state-banner--error ir-unsaved" role="alert">
-      <div className="ir-state-banner__body">
-        <h3>Your last answer wasn&apos;t saved</h3>
-        <p>It couldn&apos;t be submitted, so it isn&apos;t part of your transcript or assessment. Copy it if you want to keep it.</p>
-        <div className="ir-jd__content">{answer}</div>
-        <div className="ir-state-banner__actions">
-          <button type="button" className="ir-btn" onClick={copyAnswer}>
-            {copied ? 'Copied' : 'Copy answer'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function InterviewResults() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const unsavedAnswer = (useLocation().state as { unsavedAnswer?: string } | null)?.unsavedAnswer;
-  const unsavedNotice = unsavedAnswer ? <UnsavedAnswerNotice answer={unsavedAnswer} /> : null;
+  const unsavedNotice = unsavedAnswer ? (
+    <UnsavedAnswerNotice
+      answer={unsavedAnswer}
+      role="alert"
+      detail="It couldn't be submitted, so it isn't part of your transcript or assessment. Copy it if you want to keep it."
+    />
+  ) : null;
   const navigate = useNavigate();
   const { user } = useAuth();
   const isDemo = user?.email === 'demo123@resumeapp.com';

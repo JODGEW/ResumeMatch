@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { MAX_RESUME_PAGES } from '../utils/textLimits';
 import { LegalLayout } from '../components/LegalLayout';
 import type { LegalTocItem } from '../components/LegalLayout';
 import { LegalSection } from '../components/LegalSection';
@@ -82,8 +83,8 @@ export function Support() {
           <div className="support-qa__item">
             <h3>Which file types can I upload?</h3>
             <p>
-              PDF resumes, up to <strong>5 MB</strong>. Returning users can reuse their last uploaded
-              resume against a new job description without re-uploading it.
+              PDF resumes, up to <strong>5 MB</strong> and <strong>{MAX_RESUME_PAGES} pages</strong>. Returning
+              users can reuse their last uploaded resume against a new job description without re-uploading it.
             </p>
           </div>
           <div className="support-qa__item">
