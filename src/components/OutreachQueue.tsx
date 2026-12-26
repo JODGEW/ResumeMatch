@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Application } from '../types/tracker';
-import { calculateOutreachScore } from '../types/tracker';
+import { calculateOutreachScore, contactLabel } from '../types/tracker';
 import { getFollowUpDue, splitReason, isOutreachNotNeeded, outreachText, STAGE_COLOR, APP_STATUS_LABELS } from '../pages/Tracker';
 import { findContact } from '../api/outreach';
 import { safeHttpUrl } from '../utils/safeUrl';
@@ -48,6 +48,8 @@ const queueRules = (
 
 interface OutreachQueueProps {
   applications: Application[];
+  // Still listed in place, but marked and unusable.
+  deletingIds: ReadonlySet<string>;
   // True when the tracker search box has a query; switches the empty state from
   // "nothing qualifies" to "no matches".
   isSearching: boolean;
@@ -56,7 +58,7 @@ interface OutreachQueueProps {
   onEdit: (id: string) => void;
 }
 
-export function OutreachQueue({ applications, isSearching, isReadOnly, updateApplication, onEdit }: OutreachQueueProps) {
+export function OutreachQueue({ applications, deletingIds, isSearching, isReadOnly, updateApplication, onEdit }: OutreachQueueProps) {
   const [lookups, setLookups] = useState<Record<string, LookupState>>({});
   // Contacts returned by a lookup but not yet reviewed. Nothing here has been
   // written anywhere; the user must save or discard each one.
@@ -213,7 +215,7 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
   return (
     <div className="outreach-queue">
       <p className="outreach-queue__count">
-        {queue.length} worth reaching out to, highest score first
+        {queue.filter(({ app }) => !deletingIds.has(app.id)).length} worth reaching out to, highest score first
       </p>
       <div className="outreach-queue__rules">
         Open applications with an outreach score of 60+ {queueRules}
@@ -223,7 +225,9 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
         {queue.map(({ app, scoring }, rank) => {
           const followUp = getFollowUpDue(app);
           const lookup = lookups[app.id] || 'idle';
-          const hasContact = !!app.contact?.name;
+          const contact = contactLabel(app.contact);
+          const isDeleting = deletingIds.has(app.id);
+          const locked = isReadOnly || isDeleting;
           const pendingContact = pendingContacts[app.id];
           const pendingLinkedinUrl = safeHttpUrl(pendingContact?.linkedinUrl);
           const retry = retries[app.id] || 'idle';
@@ -278,13 +282,13 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
           return (
             <li
               key={app.id}
-              className={`outreach-queue__row${isReadOnly ? '' : ' outreach-queue__row--clickable'}`}
-              onClick={isReadOnly ? undefined : () => onEdit(app.id)}
+              className={`outreach-queue__row${locked ? '' : ' outreach-queue__row--clickable'}${isDeleting ? ' outreach-queue__row--deleting' : ''}`}
+              onClick={locked ? undefined : () => onEdit(app.id)}
             >
               <span className="outreach-queue__rank">{rank + 1}</span>
               <div className="outreach-queue__body">
                 <div className="outreach-queue__title">
-                  {isReadOnly ? (
+                  {locked ? (
                     <>
                       <span className="outreach-queue__company">{app.companyName}</span>
                       <span className="outreach-queue__role">{app.roleTitle}</span>
@@ -316,14 +320,14 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
                 )}
 
                 <div className="outreach-queue__contact" onClick={e => e.stopPropagation()}>
-                  {hasContact ? (
+                  {contact ? (
                     <div className="outreach-queue__contact-line tracker-dotlist">
-                      <span className="outreach-queue__contact-saved-name">{app.contact!.name}</span>
+                      <span className="outreach-queue__contact-saved-name">{contact}</span>
                       {app.contact!.role && <span>{app.contact!.role}</span>}
-                      {app.contact!.email && <span>{app.contact!.email}</span>}
+                      {app.contact!.email && app.contact!.email !== contact && <span>{app.contact!.email}</span>}
                       {app.contact!.source && <span>via {app.contact!.source}</span>}
                     </div>
-                  ) : isReadOnly ? (
+                  ) : locked ? (
                     <span className="text-secondary">No contact yet</span>
                   ) : pendingContact ? (
                     <div className="outreach-queue__contact-review">
@@ -331,9 +335,9 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
                         Check this is the right person before saving
                       </span>
                       <div className="outreach-queue__contact-found tracker-dotlist">
-                        <span className="outreach-queue__contact-name">{pendingContact.name}</span>
+                        <span className="outreach-queue__contact-name">{contactLabel(pendingContact)}</span>
                         {pendingContact.role && <span className="outreach-queue__contact-role">{pendingContact.role}</span>}
-                        {pendingContact.email && <span className="outreach-queue__contact-email">{pendingContact.email}</span>}
+                        {pendingContact.email && pendingContact.email !== contactLabel(pendingContact) && <span className="outreach-queue__contact-email">{pendingContact.email}</span>}
                         {verifyState === 'valid' && (
                           <span className="outreach-queue__contact-verified">
                             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -430,6 +434,7 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
                 <b>{scoring.score}</b>
                 <span>outreach score</span>
               </div>
+              {isDeleting && <span className="tracker-deleting" role="status">Deleting...</span>}
               <div className="outreach-queue__reasons tracker-dotlist">
                 {scoring.reasons.map((reason, i) => {
                   const { label, pts } = splitReason(reason);

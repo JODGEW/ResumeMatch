@@ -31,7 +31,7 @@ function startReply(timeLimit: number): Reply {
   return { status: 200, body: { sessionId: SESSION_ID, question: 'Tell me about a project.', totalQuestions: 5, timeLimit } }
 }
 
-async function openInterview(context: BrowserContext, page: Page, overrides: Partial<Backend>): Promise<Backend> {
+async function openSetup(context: BrowserContext, page: Page, overrides: Partial<Backend>): Promise<Backend> {
   const backend: Backend = {
     start: startReply(1500),
     turn: () => ({ status: 500, body: {} }),
@@ -70,6 +70,12 @@ async function openInterview(context: BrowserContext, page: Page, overrides: Par
     history.pushState(state, '', '/interview')
     dispatchEvent(new PopStateEvent('popstate', { state }))
   }, STATE)
+  await expect(page.getByRole('button', { name: 'Start interview' })).toBeVisible()
+  return backend
+}
+
+async function openInterview(context: BrowserContext, page: Page, overrides: Partial<Backend>): Promise<Backend> {
+  const backend = await openSetup(context, page, overrides)
   await page.getByRole('button', { name: 'Start interview' }).click()
   return backend
 }
@@ -248,4 +254,32 @@ test('a second failed submit replaces the text in the notice', async ({ context,
   await page.keyboard.up('Space')
   await expect(notice).toContainText('A second synthetic answer.')
   await expect(notice).not.toContainText(LAST_ANSWER)
+})
+
+test('on the setup page Space presses the focused button', async ({ context, page }) => {
+  const backend = await openSetup(context, page, {})
+  const format = page.locator('.interview-setup__toggle').getByRole('button', { pressed: false }).first()
+  const label = (await format.textContent()) ?? ''
+  const same = page.locator('.interview-setup__toggle').getByRole('button').filter({ hasText: label })
+  await same.focus()
+  await page.keyboard.press('Space')
+  await expect(same).toHaveAttribute('aria-pressed', 'true')
+
+  await page.getByRole('button', { name: 'Start interview' }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByText('Tell me about a project.')).toBeVisible()
+  expect(backend.calls.filter(call => call === 'POST /interview/start')).toHaveLength(1)
+})
+
+test('during the interview Space records even when a button has focus', async ({ context, page }) => {
+  const backend = await openInterview(context, page, {
+    turn: () => ({ status: 200, body: { question: 'What happened next?', closingKind: null, feedback: null, fillerWords: null } }),
+  })
+  await expect(page.getByText('Tell me about a project.')).toBeVisible()
+  await page.getByRole('button', { name: 'End interview' }).focus()
+  await startSpeaking(page)
+  await page.keyboard.up('Space')
+  await expect(page.getByText('What happened next?')).toBeVisible()
+  expect(backend.calls).toContain('POST /interview/turn')
+  expect(backend.calls).not.toContain('POST /interview/end')
 })

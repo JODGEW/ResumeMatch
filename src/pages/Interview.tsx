@@ -799,6 +799,8 @@ export function Interview() {
 
   // Keyboard: hold Space to speak
   useEffect(() => {
+    // On the setup page Space is an ordinary key: it presses the focused button.
+    if (interviewState === 'setup') return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.code !== 'Space' || (e.target as HTMLElement)?.tagName === 'TEXTAREA' || (e.target as HTMLElement)?.tagName === 'INPUT') return;
       e.preventDefault();

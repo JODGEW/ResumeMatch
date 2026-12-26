@@ -55,7 +55,7 @@ export async function createApplication(data: CreatePayload): Promise<Applicatio
       updatedAt: now,
     };
   } catch (err) {
-    throw apiError(err, 'Failed to add application');
+    throw apiError(err, "Couldn't add the application. Check your connection and try again.");
   }
 }
 
@@ -77,7 +77,7 @@ export async function updateApplication(
     const { data } = await client.put<UpdateResponse>(`/applications/${applicationId}`, payload);
     return toApplication(data.application);
   } catch (err) {
-    throw apiError(err, 'Failed to update application');
+    throw apiError(err, "Couldn't save the change. Check your connection and try again.");
   }
 }
 

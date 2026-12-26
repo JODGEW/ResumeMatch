@@ -71,3 +71,10 @@ test('the file picker and the support page state the page limit', async ({ conte
   await expect(page.locator('.support-qa__item').filter({ hasText: 'Which file types can I upload?' }))
     .toContainText('PDF resumes, up to 5 MB and 5 pages.')
 })
+
+test('"What we score" lists only what the analysis scores', async ({ context, page }) => {
+  await openUpload(context, page, LAST_RESUME)
+  await expect(page.locator('.upload-scored__item')).toHaveText([
+    'Technical skills & tools vs. the role', 'Keyword coverage', 'Experience & seniority fit', 'Soft skills',
+  ])
+})

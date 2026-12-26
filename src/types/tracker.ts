@@ -19,8 +19,10 @@ export interface Application {
   outreachOverride?: boolean;
 
   companySize: 'startup' | 'midsize' | 'enterprise';
-  postingAgeWeeks?: number;
-  seniorityFit?: 'entry' | 'mid' | 'senior';
+  // null in an update removes the stored value: here and in contact, outreachDate,
+  // followUpDate and response. A missing key leaves the stored value alone.
+  postingAgeWeeks?: number | null;
+  seniorityFit?: 'entry' | 'mid' | 'senior' | null;
 
   contact?: {
     name: string;
@@ -28,7 +30,7 @@ export interface Application {
     email?: string;
     linkedinUrl?: string;
     source: string;
-  } | null; // null in an update removes the stored contact
+  } | null;
 
   outreachStatus:
     | 'not_started'
@@ -40,20 +42,26 @@ export interface Application {
     | 'no_response'
     | 'skipped';
 
-  outreachDate?: string;
-  followUpDate?: string;
+  outreachDate?: string | null;
+  followUpDate?: string | null;
   followUpSent?: boolean;
 
+  // Only the parts that were filled in are stored. The backend refuses one without a type.
   response?: {
-    date: string;
-    type: 'positive' | 'negative' | 'referral' | 'no_response';
-    notes: string;
+    date?: string;
+    type?: 'positive' | 'negative' | 'referral' | 'no_response';
+    notes?: string;
     nextStep?: string;
-  };
+  } | null;
 
   notes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** How a contact is shown: the name, or the email when there is no name. */
+export function contactLabel(contact: Application['contact']): string {
+  return contact?.name?.trim() || contact?.email || '';
 }
 
 export function calculateOutreachScore(app: Application): { score: number; worth: boolean; reasons: string[] } {
@@ -67,10 +75,10 @@ export function calculateOutreachScore(app: Application): { score: number; worth
     reasons.push(`Skill match ${match}% (≥80%): +35`);
   } else if (match >= 60) {
     score += 25;
-    reasons.push(`Skill match ${match}% (60-79%): +25`);
+    reasons.push(`Skill match ${match}% (60 to 79%): +25`);
   } else if (match >= 40) {
     score += 10;
-    reasons.push(`Skill match ${match}% (40-59%): +10`);
+    reasons.push(`Skill match ${match}% (40 to 59%): +10`);
   } else {
     reasons.push(`Skill match ${match}% (<40%): +0`);
   }
@@ -100,7 +108,7 @@ export function calculateOutreachScore(app: Application): { score: number; worth
     reasons.push('Posted < 1 week: +15');
   } else if (app.postingAgeWeeks != null && app.postingAgeWeeks >= 1 && app.postingAgeWeeks < 2) {
     score += 10;
-    reasons.push('Posted 1-2 weeks: +10');
+    reasons.push('Posted 1 to 2 weeks: +10');
   } else if (app.postingAgeWeeks != null && app.postingAgeWeeks >= 2) {
     reasons.push('Posted 2+ weeks: +0');
   } else {

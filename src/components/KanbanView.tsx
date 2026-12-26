@@ -1,6 +1,6 @@
 import { useMemo, useState, useCallback, useRef } from 'react';
 import type { Application } from '../types/tracker';
-import { calculateOutreachScore } from '../types/tracker';
+import { calculateOutreachScore, contactLabel } from '../types/tracker';
 import { outreachText, STAGE_COLOR } from '../pages/Tracker';
 import './KanbanView.css';
 
@@ -20,12 +20,14 @@ function getColumnAccent(key: Application['applicationStatus']): string {
 
 interface Props {
   applications: Application[];
+  // Still listed in place, but marked and unusable.
+  deletingIds: ReadonlySet<string>;
   isReadOnly: boolean;
   onUpdateStatus: (id: string, status: Application['applicationStatus']) => void;
   onCardClick: (id: string) => void;
 }
 
-export function KanbanView({ applications, isReadOnly, onUpdateStatus, onCardClick }: Props) {
+export function KanbanView({ applications, deletingIds, isReadOnly, onUpdateStatus, onCardClick }: Props) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<Application['applicationStatus'] | null>(null);
   const columnRefs = useRef<Map<Application['applicationStatus'], HTMLDivElement>>(new Map());
@@ -175,7 +177,7 @@ export function KanbanView({ applications, isReadOnly, onUpdateStatus, onCardCli
             <div className="kanban__column-header" style={{ borderBottomColor: accent }}>
               <span className="kanban__column-dot" style={{ background: accent }} />
               <span className="kanban__column-title">{col.label}</span>
-              <span className="kanban__column-count">{apps.length}</span>
+              <span className="kanban__column-count">{apps.filter(app => !deletingIds.has(app.id)).length}</span>
             </div>
             <div className="kanban__column-body">
               {apps.length === 0 && (
@@ -188,12 +190,13 @@ export function KanbanView({ applications, isReadOnly, onUpdateStatus, onCardCli
                   key={app.id}
                   app={app}
                   isReadOnly={isReadOnly}
+                  isDeleting={deletingIds.has(app.id)}
                   isDragging={dragId === app.id}
                   onDragStart={() => setDragId(app.id)}
                   onDragEnd={handleDragEnd}
                   // Read-only (demo) cards are inert, the same as OutreachQueue's rows.
-                  onClick={isReadOnly ? undefined : () => { if (!touchState.current?.moved) onCardClick(app.id); }}
-                  onTouchStart={(e) => handleTouchStart(e, app.id)}
+                  onClick={isReadOnly || deletingIds.has(app.id) ? undefined : () => { if (!touchState.current?.moved) onCardClick(app.id); }}
+                  onTouchStart={(e) => { if (!deletingIds.has(app.id)) handleTouchStart(e, app.id); }}
                   onTouchMove={handleTouchMove}
                   onTouchEnd={handleTouchEnd}
                   onUpdateStatus={onUpdateStatus}
@@ -210,6 +213,7 @@ export function KanbanView({ applications, isReadOnly, onUpdateStatus, onCardCli
 function KanbanCard({
   app,
   isReadOnly,
+  isDeleting,
   isDragging,
   onDragStart,
   onDragEnd,
@@ -221,6 +225,7 @@ function KanbanCard({
 }: {
   app: Application;
   isReadOnly: boolean;
+  isDeleting: boolean;
   isDragging: boolean;
   onDragStart: () => void;
   onDragEnd: () => void;
@@ -231,6 +236,8 @@ function KanbanCard({
   onUpdateStatus: (id: string, status: Application['applicationStatus']) => void;
 }) {
   const scoring = calculateOutreachScore(app);
+  const locked = isReadOnly || isDeleting;
+  const contact = contactLabel(app.contact);
 
   const handleDragStart = (e: React.DragEvent) => {
     e.dataTransfer.setData('text/plain', app.id);
@@ -253,8 +260,8 @@ function KanbanCard({
 
   return (
     <div
-      className={`kanban__card${isReadOnly ? ' kanban__card--readonly' : ''}${isDragging ? ' kanban__card--dragging' : ''}`}
-      draggable={!isReadOnly}
+      className={`kanban__card${locked ? ' kanban__card--readonly' : ''}${isDeleting ? ' kanban__card--deleting' : ''}${isDragging ? ' kanban__card--dragging' : ''}`}
+      draggable={!locked}
       onDragStart={handleDragStart}
       onDragEnd={onDragEnd}
       onClick={onClick}
@@ -275,11 +282,11 @@ function KanbanCard({
         <span>{outreachText(app)}</span>
         {scoring.worth && <span>Worth outreach</span>}
       </div>
-      {app.contact && (
-        <span className="kanban__card-contact">{app.contact.name}</span>
-      )}
-      {!isReadOnly && (
+      {contact && <span className="kanban__card-contact">{contact}</span>}
+      {isDeleting && <span className="tracker-deleting" role="status">Deleting...</span>}
+      {!locked && (
         <select
+          aria-label="Application status"
           className="kanban__card-status-select"
           value={app.applicationStatus}
           onClick={e => e.stopPropagation()}

@@ -57,6 +57,7 @@ export function ThemeIcon({ preference, size = 18 }: { preference: ThemePreferen
 export function ThemeToggle() {
   const preference = useThemePreference();
   const next = nextThemePreference(preference);
+  const label = `Theme: ${THEME_LABELS[preference]}. Switch to ${THEME_LABELS[next]}.`;
 
   // Only meaningful while the preference is 'auto'; re-subscribing on every
   // change keeps that condition in one place.
@@ -72,8 +73,8 @@ export function ThemeToggle() {
     <button
       className="theme-toggle"
       onClick={cycleThemePreference}
-      title={`Theme: ${THEME_LABELS[preference]} — switch to ${THEME_LABELS[next]}`}
-      aria-label={`Theme: ${THEME_LABELS[preference]} — switch to ${THEME_LABELS[next]}`}
+      title={label}
+      aria-label={label}
     >
       <ThemeIcon preference={preference} />
     </button>

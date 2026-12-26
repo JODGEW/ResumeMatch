@@ -1,11 +1,12 @@
 import { useState, useMemo, useRef, useEffect, useCallback, Fragment } from 'react';
 import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useApplications } from '../hooks/useApplications';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { Application } from '../types/tracker';
-import { calculateOutreachScore } from '../types/tracker';
+import { calculateOutreachScore, contactLabel } from '../types/tracker';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { KanbanView } from '../components/KanbanView';
 import { OutreachQueue } from '../components/OutreachQueue';
@@ -67,7 +68,9 @@ const SENIORITY_SHORT_LABELS: Record<NonNullable<Application['seniorityFit']>, s
   senior: 'Senior',
 };
 
-const RESPONSE_TYPE_LABELS: Record<NonNullable<Application['response']>['type'], string> = {
+type Reply = NonNullable<Application['response']>;
+
+const RESPONSE_TYPE_LABELS: Record<NonNullable<Reply['type']>, string> = {
   positive: 'Positive',
   negative: 'Negative',
   referral: 'Referral',
@@ -76,8 +79,8 @@ const RESPONSE_TYPE_LABELS: Record<NonNullable<Application['response']>['type'],
 
 const POSTING_AGE_BUCKETS = [
   { value: 0, label: '< 1 week' },
-  { value: 1, label: '1-2 weeks' },
-  { value: 2, label: '2-4 weeks' },
+  { value: 1, label: '1 to 2 weeks' },
+  { value: 2, label: '2 to 4 weeks' },
   { value: 4, label: '1+ month' },
 ] as const;
 
@@ -93,7 +96,7 @@ function postingAgeLabel(weeks: number): string {
 // An application that reached screening on its own never needed cold outreach.
 // Showing it as "Not Started" reads as an unfinished task and pressures the user
 // into work that has no upside, so this state suppresses the nudge everywhere:
-// the badge, the timeline's current step, the Send Outreach action, and queue
+// the badge, the timeline's current step, the Send outreach action, and queue
 // membership. Only applies before any outreach was attempted — someone who was
 // already Researching or Drafted may still want to send it (design bundle,
 // `notNeeded`). Offer/rejected are terminal and already opt out of all four.
@@ -158,8 +161,8 @@ function getAppStageAction(app: Application, step: Application['applicationStatu
   const stageStart = step === 'applied' ? app.dateApplied : (app.statusChangedAt || app.dateApplied);
   const age = Math.max(0, Math.round((Date.now() - new Date(stageStart).getTime()) / 86400000));
   switch (step) {
-    case 'applied':     return age >= 14 ? `No update in ${age}d — follow up?` : null;
-    case 'screening':   return age >= 7  ? `Screening for ${age}d — check in?` : null;
+    case 'applied':     return age >= 14 ? `No update in ${age}d. Follow up?` : null;
+    case 'screening':   return age >= 7  ? `Screening for ${age}d. Check in?` : null;
     // No 'interviewing' nudge: age tracks time-in-stage, not time-since-last-contact,
     // and active interview loops legitimately run weeks — a "no update" claim here is unreliable.
     default: return null;
@@ -179,8 +182,8 @@ function matchesSearch(app: Application, q: string): boolean {
 function getOutreachStageAction(app: Application, step: Application['outreachStatus'], isCurrent: boolean, followUp: ReturnType<typeof getFollowUpDue>): string | null {
   if (!isCurrent) return null;
   switch (step) {
-    case 'not_started':  return app.outreachWorth ? 'Worth outreach — start now' : null;
-    case 'researching':  return 'Finish research & draft message';
+    case 'not_started':  return app.outreachWorth ? 'Worth outreach. Start now.' : null;
+    case 'researching':  return 'Finish research and draft a message';
     case 'drafted':      return 'Ready to send';
     case 'sent':         return followUp?.overdue ? 'Follow-up overdue' : followUp ? `Follow-up ${followUp.label.toLowerCase()}` : null;
     case 'followed_up':  return !app.followUpSent ? 'Follow-up not sent yet' : null;
@@ -220,12 +223,12 @@ function getQuickActions(app: Application): QuickActionSet {
 
   // ── Determine primary + secondary based on combined state ──
 
-  // Outreach: not yet sent → primary is Send Outreach (clean single CTA).
+  // Outreach: not yet sent → primary is Send outreach (clean single CTA).
   // Skipped when outreach is moot: the application already advanced on its own,
   // so it falls through to the pipeline actions below (Interviewing / Offer).
   if (!isOutreachNotNeeded(app) && (outStatus === 'not_started' || outStatus === 'researching' || outStatus === 'drafted')) {
     primary = {
-      label: 'Send Outreach',
+      label: 'Send outreach',
       variant: 'accent',
       hint: app.outreachWorth ? 'Worth outreach' : undefined,
       updates: {
@@ -240,7 +243,7 @@ function getQuickActions(app: Application): QuickActionSet {
   // Outreach: sent → primary is Follow Up (especially if due/overdue)
   else if (outStatus === 'sent') {
     primary = {
-      label: 'Follow Up',
+      label: 'Follow up',
       variant: 'accent',
       updates: {
         outreachStatus: 'followed_up',
@@ -298,7 +301,7 @@ const STAGE_COLOR_CLASS: Record<Application['applicationStatus'], string> = {
   rejected: 'tracker-step--c-danger',
 };
 
-// Bundle caps the skill lists and shows a "+N more" counter.
+// Bundle caps the skill lists; SkillList shows the rest on request.
 const MATCHED_SKILLS_SHOWN = 8;
 const MISSING_SKILLS_SHOWN = 5;
 
@@ -307,7 +310,7 @@ function formatDate(iso: string) {
 }
 
 // ── Tag Input ──────────────────────────────────────────
-function TagInput({ tags, onChange, placeholder, inputId }: { tags: string[]; onChange: (t: string[]) => void; placeholder?: string; inputId?: string }) {
+function TagInput({ tags, onChange, placeholder, inputId, describedBy }: { tags: string[]; onChange: (t: string[]) => void; placeholder?: string; inputId?: string; describedBy?: string }) {
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -332,6 +335,7 @@ function TagInput({ tags, onChange, placeholder, inputId }: { tags: string[]; on
       <input
         ref={inputRef}
         id={inputId}
+        aria-describedby={describedBy}
         className="tracker-tags__input"
         value={input}
         onChange={e => setInput(e.target.value)}
@@ -368,6 +372,18 @@ function ModalDisclosure({ label, summary, open, onToggle, children }: {
 function hasResponseData(r: Application['response']): boolean {
   return !!r && !!(r.date || r.type || r.notes || r.nextStep);
 }
+
+function isSameReply(a: Application['response'], b: Application['response']): boolean {
+  return (['type', 'date', 'notes', 'nextStep'] as const).every(key => (a?.[key] || '') === (b?.[key] || ''));
+}
+
+// Ref for a field error: it can appear below the fold of the scrolling form.
+function scrollToError(el: HTMLElement | null) {
+  el?.scrollIntoView({ block: 'nearest' });
+}
+
+// Match % as typed: empty, or a whole number from 0 to 100.
+const MATCH_PCT_RE = /^(\d{1,2}|100)?$/;
 
 // ── Empty form state ───────────────────────────────────
 function emptyForm(): Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'outreachWorth'> {
@@ -410,6 +426,17 @@ function ApplicationModal({
   const [form, setForm] = useState(initial);
   const [showDiscard, setShowDiscard] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // Set when a save was refused because the reply has details but no type.
+  const [replyTypeMissing, setReplyTypeMissing] = useState(false);
+  // Match % is kept as typed, so a wrong value stays on screen to be fixed. 0 is
+  // stored for "use the skill ratio", so it shows as empty. The value the form
+  // opened with is always accepted: old records can hold a decimal.
+  const [openedMatch] = useState(() => {
+    const value = Number(initial.skillMatch.matchPercentage) || 0;
+    return { value, text: value ? String(value) : '' };
+  });
+  const [matchText, setMatchText] = useState(openedMatch.text);
+  const matchInvalid = matchText.trim() !== openedMatch.text && !MATCH_PCT_RE.test(matchText.trim());
   const panelRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   // The error sits at the end of the scrolling form, often below the fold.
@@ -442,11 +469,12 @@ function ApplicationModal({
     || initial.postingAgeWeeks != null
     || initial.seniorityFit != null
   );
-  const isDirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const isDirty = matchText !== openedMatch.text || JSON.stringify(form) !== JSON.stringify(initial);
 
   // Collapsed rows summarise what's inside so values stay visible without
   // expanding. Compact forms of the <option> text, which stays descriptive.
   const matchSummary = (() => {
+    if (matchInvalid) return 'Check Match %';
     const skills = form.skillMatch.matchedSkills.length + form.skillMatch.missingSkills.length;
     const pct = Number(form.skillMatch.matchPercentage) || 0;
     const parts: string[] = [];
@@ -461,25 +489,46 @@ function ApplicationModal({
     form.seniorityFit ? SENIORITY_SHORT_LABELS[form.seniorityFit] : null,
   ].filter(Boolean).join(' · ');
 
-  const contactSummary = [form.contact?.name, form.contact?.role].filter(Boolean).join(' · ') || 'optional';
+  const contactSummary = [contactLabel(form.contact), form.contact?.role].filter(Boolean).join(' · ') || 'optional';
 
   const outreachSummary = STATUS_LABELS[form.outreachStatus]
     + (form.outreachDate ? ` ${formatDate(form.outreachDate)}` : '')
     + (form.followUpDate && getFollowUpDue(form) ? ` · follow-up due ${formatDate(form.followUpDate)}` : '');
 
   const responseSummary = form.response && hasResponseData(form.response)
-    ? [RESPONSE_TYPE_LABELS[form.response.type], form.response.date && formatDate(form.response.date)].filter(Boolean).join(' · ') || 'optional'
+    ? [form.response.type && RESPONSE_TYPE_LABELS[form.response.type], form.response.date && formatDate(form.response.date)].filter(Boolean).join(' · ') || 'optional'
     : 'optional';
 
   const skillCount = form.skillMatch.matchedSkills.length + form.skillMatch.missingSkills.length;
   const matchPctPlaceholder = skillCount
-    ? `${Math.round((form.skillMatch.matchedSkills.length / skillCount) * 100)} from skills`
-    : 'Auto from skills';
+    ? String(Math.round((form.skillMatch.matchedSkills.length / skillCount) * 100))
+    : '80';
 
   function set<K extends keyof typeof form>(key: K, val: (typeof form)[K]) {
     if (saving) return;
     setForm(prev => ({ ...prev, [key]: val }));
     setFormError(null);
+    setReplyTypeMissing(false);
+  }
+
+  function setReply(patch: Reply) {
+    set('response', { date: '', notes: '', nextStep: '', ...form.response, ...patch });
+  }
+
+  function handleMatchChange(text: string) {
+    if (saving) return;
+    setMatchText(text);
+    const typed = text.trim();
+    if (typed === openedMatch.text) set('skillMatch', { ...form.skillMatch, matchPercentage: openedMatch.value });
+    else if (MATCH_PCT_RE.test(typed)) set('skillMatch', { ...form.skillMatch, matchPercentage: Number(typed) });
+  }
+
+  // Opens a collapsed block and moves to the field that needs fixing, message included.
+  function goToField(openBlock: (open: boolean) => void, fieldId: string) {
+    flushSync(() => openBlock(true));
+    const field = document.getElementById(fieldId);
+    field?.focus();
+    field?.parentElement?.scrollIntoView({ block: 'nearest' });
   }
 
   const overlayMouseDownRef = useRef(false);
@@ -510,24 +559,42 @@ function ApplicationModal({
     if (!form.roleTitle.trim()) missing.push('Role title');
     if (!form.dateApplied) missing.push('Date applied');
     if (missing.length) {
-      setFormError(`Please fill in: ${missing.join(', ')}`);
+      setFormError(`Fill in these fields, then save: ${missing.join(', ')}`);
       return;
     }
     setFormError(null);
+    if (matchInvalid) {
+      goToField(setShowMatch, 'tm-match-pct');
+      return;
+    }
+    // A reply without a type is refused by the backend. One that was already stored
+    // that way and not touched is left out of the request instead (see below).
+    if (hasResponseData(form.response) && !form.response?.type && !(isEdit && isSameReply(form.response, initial.response))) {
+      flushSync(() => setReplyTypeMissing(true));
+      goToField(setShowResponse, 'tm-response-type');
+      return;
+    }
 
     const data = { ...form };
 
-    // Match % may arrive as a string/NaN (e.g. prefill from an analysis); coerce to a valid 0–100 number
+    // Match % may arrive as a string/NaN (e.g. prefill from an analysis); coerce to a number from 0 to 100
     const mp = Number(data.skillMatch.matchPercentage);
     data.skillMatch = {
       ...data.skillMatch,
       matchPercentage: Number.isFinite(mp) ? Math.min(100, Math.max(0, mp)) : 0,
     };
 
-    // Clear empty contact/response. A missing key leaves the stored contact alone, so
-    // removing one takes an explicit null. updateApplication ignores response: null.
+    // A missing key leaves the stored value alone, so removing one takes an explicit
+    // null. It goes out only on edit, and only for a value the record had.
     if (!data.contact?.name && !data.contact?.email) data.contact = isEdit && initial.contact ? null : undefined;
-    if (data.response && !data.response.date && !data.response.type && !data.response.notes && !data.response.nextStep) data.response = undefined;
+    for (const key of ['postingAgeWeeks', 'seniorityFit', 'outreachDate', 'followUpDate'] as const) {
+      if (data[key] == null || data[key] === '') data[key] = isEdit && initial[key] != null && initial[key] !== '' ? null : undefined;
+    }
+    if (!data.response?.type) {
+      // Details without a type: an untouched old reply, which the backend would refuse.
+      if (data.response?.date || data.response?.notes || data.response?.nextStep) delete data.response;
+      else data.response = isEdit && initial.response ? null : undefined;
+    }
 
     // Auto-calc match percentage if skills provided and percentage is 0
     if (data.skillMatch.matchPercentage === 0 && data.skillMatch.matchedSkills.length > 0) {
@@ -554,8 +621,8 @@ function ApplicationModal({
       >
         <div className="tracker-modal__header">
           <div>
-            <h2 id="tracker-modal-title">{isEdit ? 'Edit Application' : 'Add Application'}</h2>
-            <p className="tracker-modal__subtitle">Company, role and date are all you need to start.</p>
+            <h2 id="tracker-modal-title">{isEdit ? 'Edit application' : 'Add application'}</h2>
+            <p className="tracker-modal__subtitle">Only company, role and date are required</p>
           </div>
           <button type="button" className="tracker-modal__close" onClick={attemptClose} disabled={saving}>
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
@@ -572,11 +639,11 @@ function ApplicationModal({
             <div className="tracker-modal__grid">
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-company">Company name <span className="tracker-modal__req">*</span></label>
-                <input id="tm-company" className="tracker-modal__input" placeholder="e.g. Linear" value={form.companyName} onChange={e => set('companyName', e.target.value)} />
+                <input id="tm-company" className="tracker-modal__input" placeholder="Linear" value={form.companyName} onChange={e => set('companyName', e.target.value)} />
               </div>
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-role">Role title <span className="tracker-modal__req">*</span></label>
-                <input id="tm-role" className="tracker-modal__input" placeholder="e.g. Software Engineer" value={form.roleTitle} onChange={e => set('roleTitle', e.target.value)} />
+                <input id="tm-role" className="tracker-modal__input" placeholder="Software Engineer" value={form.roleTitle} onChange={e => set('roleTitle', e.target.value)} />
               </div>
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-date-applied">Date applied <span className="tracker-modal__req">*</span></label>
@@ -610,20 +677,20 @@ function ApplicationModal({
             <div className="tracker-modal__grid">
               <div className="tracker-modal__field tracker-modal__field--full">
                 <label className="tracker-modal__label" htmlFor="tm-matched-skills">Matched skills</label>
-                <TagInput inputId="tm-matched-skills" tags={form.skillMatch.matchedSkills} onChange={t => set('skillMatch', { ...form.skillMatch, matchedSkills: t })} placeholder="Type skill and press Enter" />
+                <TagInput inputId="tm-matched-skills" tags={form.skillMatch.matchedSkills} onChange={t => set('skillMatch', { ...form.skillMatch, matchedSkills: t })} placeholder="React" describedBy="tm-skills-hint" />
+                <span id="tm-skills-hint" className="tracker-modal__hint">Press Enter after each skill, in both lists</span>
               </div>
               <div className="tracker-modal__field tracker-modal__field--full">
                 <label className="tracker-modal__label" htmlFor="tm-missing-skills">Missing skills</label>
-                <TagInput inputId="tm-missing-skills" tags={form.skillMatch.missingSkills} onChange={t => set('skillMatch', { ...form.skillMatch, missingSkills: t })} placeholder="Type skill and press Enter" />
+                <TagInput inputId="tm-missing-skills" tags={form.skillMatch.missingSkills} onChange={t => set('skillMatch', { ...form.skillMatch, missingSkills: t })} placeholder="Docker" describedBy="tm-skills-hint" />
               </div>
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-match-pct">Match %</label>
-                {/* 0 is stored for "use the skill ratio", so it shows as empty. */}
-                <input id="tm-match-pct" className="tracker-modal__input" type="number" min="0" max="100" aria-describedby="tm-match-pct-hint" placeholder={matchPctPlaceholder} value={Number(form.skillMatch.matchPercentage) === 0 ? '' : form.skillMatch.matchPercentage} onChange={e => {
-                  const n = Number(e.target.value);
-                  set('skillMatch', { ...form.skillMatch, matchPercentage: Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0 });
-                }} />
-                <span id="tm-match-pct-hint" className="tracker-modal__hint">Leave empty to use the skill ratio.</span>
+                {/* Not type="number": the browser hides what was typed when it is not a valid number. */}
+                <input id="tm-match-pct" className="tracker-modal__input" inputMode="numeric" autoComplete="off" aria-invalid={matchInvalid || undefined} aria-describedby={matchInvalid ? 'tm-match-pct-error' : 'tm-match-pct-hint'} placeholder={matchPctPlaceholder} value={matchText} onChange={e => handleMatchChange(e.target.value)} />
+                {matchInvalid
+                  ? <span id="tm-match-pct-error" ref={scrollToError} className="tracker-modal__field-error" role="alert">Enter a whole number from 0 to 100.</span>
+                  : <span id="tm-match-pct-hint" className="tracker-modal__hint">Whole number, 0 to 100. Empty or 0 uses the skill ratio.</span>}
               </div>
             </div>
           </ModalDisclosure>
@@ -651,8 +718,8 @@ function ApplicationModal({
                 <label className="tracker-modal__label" htmlFor="tm-seniority">Seniority fit</label>
                 <select id="tm-seniority" className="tracker-modal__select" value={form.seniorityFit ?? ''} onChange={e => set('seniorityFit', e.target.value ? e.target.value as Application['seniorityFit'] : undefined)}>
                   <option value="">Unknown</option>
-                  <option value="entry">Entry/Junior (0-2 yrs)</option>
-                  <option value="mid">Mid (2-4 yrs)</option>
+                  <option value="entry">Entry/Junior (0 to 2 yrs)</option>
+                  <option value="mid">Mid (2 to 4 yrs)</option>
                   <option value="senior">Senior (5+ yrs)</option>
                 </select>
               </div>
@@ -675,11 +742,11 @@ function ApplicationModal({
               </div>
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-contact-linkedin">LinkedIn URL</label>
-                <input id="tm-contact-linkedin" className="tracker-modal__input" value={form.contact?.linkedinUrl || ''} onChange={e => set('contact', { ...form.contact!, linkedinUrl: e.target.value || undefined })} placeholder="https://linkedin.com/in/..." />
+                <input id="tm-contact-linkedin" className="tracker-modal__input" value={form.contact?.linkedinUrl || ''} onChange={e => set('contact', { ...form.contact!, linkedinUrl: e.target.value || undefined })} placeholder="https://..." />
               </div>
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-contact-source">Source</label>
-                <input id="tm-contact-source" className="tracker-modal__input" value={form.contact?.source || ''} onChange={e => set('contact', { ...form.contact!, source: e.target.value })} placeholder="e.g. Hunter.io, LinkedIn" />
+                <input id="tm-contact-source" className="tracker-modal__input" value={form.contact?.source || ''} onChange={e => set('contact', { ...form.contact!, source: e.target.value })} placeholder="LinkedIn" />
               </div>
             </div>
           </ModalDisclosure>
@@ -735,31 +802,34 @@ function ApplicationModal({
             <div className="tracker-modal__grid">
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-response-date">Response date</label>
-                <input id="tm-response-date" className="tracker-modal__input" type="date" value={form.response?.date || ''} onChange={e => set('response', { date: e.target.value, type: form.response?.type || 'positive', notes: form.response?.notes || '', nextStep: form.response?.nextStep || '' })} />
+                <input id="tm-response-date" className="tracker-modal__input" type="date" value={form.response?.date || ''} onChange={e => setReply({ date: e.target.value })} />
               </div>
               <div className="tracker-modal__field">
                 <label className="tracker-modal__label" htmlFor="tm-response-type">Response type</label>
-                <select id="tm-response-type" className="tracker-modal__select" value={form.response?.type || 'positive'} onChange={e => set('response', { date: form.response?.date || '', type: e.target.value as 'positive' | 'negative' | 'referral' | 'no_response', notes: form.response?.notes || '', nextStep: form.response?.nextStep || '' })}>
-                  <option value="positive">Positive</option>
-                  <option value="negative">Negative</option>
-                  <option value="referral">Referral</option>
-                  <option value="no_response">No Response</option>
+                <select id="tm-response-type" className="tracker-modal__select" aria-invalid={replyTypeMissing || undefined} aria-describedby={replyTypeMissing ? 'tm-response-type-error' : undefined} value={form.response?.type ?? ''} onChange={e => setReply({ type: (e.target.value || undefined) as Reply['type'] })}>
+                  <option value="">No reply yet</option>
+                  {Object.entries(RESPONSE_TYPE_LABELS).map(([v, l]) => (
+                    <option key={v} value={v}>{l}</option>
+                  ))}
                 </select>
+                {replyTypeMissing && (
+                  <span id="tm-response-type-error" className="tracker-modal__field-error" role="alert">Choose a response type, or clear the other reply fields.</span>
+                )}
               </div>
               <div className="tracker-modal__field tracker-modal__field--full">
                 <label className="tracker-modal__label" htmlFor="tm-response-notes">Reply notes</label>
-                <textarea id="tm-response-notes" className="tracker-modal__textarea" value={form.response?.notes || ''} onChange={e => set('response', { date: form.response?.date || '', type: form.response?.type || 'positive', notes: e.target.value, nextStep: form.response?.nextStep || '' })} placeholder="What did they say? Next steps..." />
+                <textarea id="tm-response-notes" className="tracker-modal__textarea" value={form.response?.notes || ''} onChange={e => setReply({ notes: e.target.value })} />
               </div>
               <div className="tracker-modal__field tracker-modal__field--full">
                 <label className="tracker-modal__label" htmlFor="tm-next-step">Next step</label>
-                <input id="tm-next-step" className="tracker-modal__input" value={form.response?.nextStep || ''} onChange={e => set('response', { date: form.response?.date || '', type: form.response?.type || 'positive', notes: form.response?.notes || '', nextStep: e.target.value })} placeholder="e.g. Schedule interview, send portfolio" />
+                <input id="tm-next-step" className="tracker-modal__input" value={form.response?.nextStep || ''} onChange={e => setReply({ nextStep: e.target.value })} placeholder="Send portfolio" />
               </div>
             </div>
           </ModalDisclosure>
 
           <div className="tracker-modal__notes">
             <label className="tracker-modal__label" htmlFor="tm-notes">Notes</label>
-            <textarea id="tm-notes" className="tracker-modal__textarea" value={form.notes} onChange={e => set('notes', e.target.value)} placeholder="Personal notes about this application..." />
+            <textarea id="tm-notes" className="tracker-modal__textarea" value={form.notes} onChange={e => set('notes', e.target.value)} />
           </div>
 
           {(formError || saveError) && <div ref={errorRef} className="tracker-modal__error" role="alert">{formError || saveError}</div>}
@@ -767,7 +837,7 @@ function ApplicationModal({
 
           <div className="tracker-modal__footer">
             <button type="button" className="tracker-btn tracker-btn--muted tracker-btn--form" onClick={attemptClose} disabled={saving}>Cancel</button>
-            <button type="submit" className="tracker-btn tracker-btn--brand tracker-btn--form" disabled={saving}>{saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Add Application'}</button>
+            <button type="submit" className="tracker-btn tracker-btn--brand tracker-btn--form" disabled={saving}>{saving ? 'Saving...' : isEdit ? 'Save changes' : 'Add application'}</button>
           </div>
         </form>
       </div>
@@ -775,7 +845,7 @@ function ApplicationModal({
       {showDiscard && (
         <ConfirmModal
           title="Discard changes?"
-          body="You have unsaved changes to this application."
+          body="Your unsaved changes will be lost. This cannot be undone."
           confirmLabel="Discard"
           variant="warning"
           onConfirm={onClose}
@@ -816,7 +886,7 @@ function QuickActionButtons({ primary, secondary, isRejected, onAction, onEdit, 
         >
           {/* The bundle's advance arrow, on actions that actually move the
               pipeline. Keyed off the payload rather than the label, so it stays
-              right if the action set changes — outreach actions (Send Outreach,
+              right if the action set changes — outreach actions (Send outreach,
               Follow Up, Replied) write outreachStatus and get no arrow. */}
           {primary.updates.applicationStatus !== undefined && (
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
@@ -899,6 +969,20 @@ function withArrow(index: number, step: ReactNode) {
   );
 }
 
+// The first few skills, with a button for the rest.
+function SkillList({ skills, shown }: { skills: string[]; shown: number }) {
+  const [expanded, setExpanded] = useState(false);
+  if (skills.length <= shown) return <>{skills.join(', ')}</>;
+  return (
+    <>
+      {(expanded ? skills : skills.slice(0, shown)).join(', ')}{' '}
+      <button type="button" className="tracker-link-btn" onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show less' : `Show ${skills.length - shown} more`}
+      </button>
+    </>
+  );
+}
+
 // ── Detail View (inline expand) ────────────────────────
 function DetailView({ app, isReadOnly, onEdit, onDelete, onUpdate }: { app: Application; isReadOnly: boolean; onEdit: () => void; onDelete: () => void; onUpdate: (id: string, updates: Partial<Application>) => void }) {
   const scoring = calculateOutreachScore(app);
@@ -915,10 +999,7 @@ function DetailView({ app, isReadOnly, onEdit, onDelete, onUpdate }: { app: Appl
   const currentIdx = appSteps.indexOf(app.applicationStatus as typeof appSteps[number]);
   const isRejected = app.applicationStatus === 'rejected';
 
-  const matchedShown = app.skillMatch.matchedSkills.slice(0, MATCHED_SKILLS_SHOWN);
-  const matchedMore = app.skillMatch.matchedSkills.length - matchedShown.length;
-  const missingShown = app.skillMatch.missingSkills.slice(0, MISSING_SKILLS_SHOWN);
-  const missingMore = app.skillMatch.missingSkills.length - missingShown.length;
+  const { matchedSkills, missingSkills } = app.skillMatch;
 
   // Each stepper's nudge for its current step, shown as a line under the bar.
   // The overdue follow-up note is the outreach timeline's nudge on Sent.
@@ -991,20 +1072,20 @@ function DetailView({ app, isReadOnly, onEdit, onDelete, onUpdate }: { app: Appl
           </div>
         </div>
 
-        {(matchedShown.length > 0 || missingShown.length > 0) && (
+        {(matchedSkills.length > 0 || missingSkills.length > 0) && (
           <div>
             <div className="tracker-detail__section-title">Skills</div>
             <div className="tracker-detail__skills">
-              {matchedShown.length > 0 && (
+              {matchedSkills.length > 0 && (
                 <div>
                   <span className="tracker-detail__skills-label tracker-detail__skills-label--matched">Matched:</span>{' '}
-                  {matchedShown.join(', ')}{matchedMore > 0 && `, +${matchedMore} more`}
+                  <SkillList skills={matchedSkills} shown={MATCHED_SKILLS_SHOWN} />
                 </div>
               )}
-              {missingShown.length > 0 && (
+              {missingSkills.length > 0 && (
                 <div>
                   <span className="tracker-detail__skills-label tracker-detail__skills-label--missing">Missing:</span>{' '}
-                  {missingShown.join(', ')}{missingMore > 0 && `, +${missingMore} more`}
+                  <SkillList skills={missingSkills} shown={MISSING_SKILLS_SHOWN} />
                 </div>
               )}
             </div>
@@ -1128,8 +1209,8 @@ function DetailView({ app, isReadOnly, onEdit, onDelete, onUpdate }: { app: Appl
           {(notNeeded || closedByRejection) && (
             <p className="tracker-detail__note">
               {closedByRejection
-                ? 'Application was rejected — outreach closed.'
-                : `You reached ${APP_STATUS_LABELS[app.applicationStatus].toLowerCase()} before outreach — no longer needed.`}
+                ? 'The application was rejected, so outreach is closed'
+                : `You reached ${APP_STATUS_LABELS[app.applicationStatus].toLowerCase()} before outreach, so it is no longer needed`}
             </p>
           )}
         </div>
@@ -1286,15 +1367,8 @@ function BulkDeleteBody({ apps }: { apps: Application[] }) {
         ))}
       </ul>
       {!expanded ? (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          style={{
-            background: 'none', border: 'none', padding: '0.25rem 0', marginTop: '0.125rem',
-            fontSize: '0.75rem', color: 'var(--accent)', cursor: 'pointer', fontWeight: 500,
-          }}
-        >
-          +{remaining} more — show all ▼
+        <button type="button" className="tracker-link-btn" onClick={() => setExpanded(true)}>
+          Show {remaining} more
         </button>
       ) : (
         <>
@@ -1303,15 +1377,8 @@ function BulkDeleteBody({ apps }: { apps: Application[] }) {
               <li key={a.id}><strong>{a.roleTitle}</strong> @ {a.companyName}</li>
             ))}
           </ul>
-          <button
-            type="button"
-            onClick={() => setExpanded(false)}
-            style={{
-              background: 'none', border: 'none', padding: '0.25rem 0', marginTop: '0.125rem',
-              fontSize: '0.75rem', color: 'var(--accent)', cursor: 'pointer', fontWeight: 500,
-            }}
-          >
-            show less ▲
+          <button type="button" className="tracker-link-btn" onClick={() => setExpanded(false)}>
+            Show less
           </button>
         </>
       )}
@@ -1319,9 +1386,22 @@ function BulkDeleteBody({ apps }: { apps: Application[] }) {
   );
 }
 
+// "Couldn't delete A at X, B at Y and 2 more. <reason>"
+function deleteErrorText(failed: { name: string; message: string }[]): string {
+  const names = failed.slice(0, PREVIEW_COUNT).map(f => f.name).join(', ');
+  const more = failed.length > PREVIEW_COUNT ? ` and ${failed.length - PREVIEW_COUNT} more` : '';
+  return `Couldn't delete ${names}${more}. ${[...new Set(failed.map(f => f.message))].join(' ')}`;
+}
+
 // ── Main Tracker Page ──────────────────────────────────
 export function Tracker() {
-  const { applications, isReadOnly, isLoading, error, addApplication, updateApplication, deleteApplication } = useApplications();
+  const { applications, deletingIds, isReadOnly, isLoading, loadError, addApplication, updateApplication, deleteApplication } = useApplications();
+  // Records being deleted stay visible in every view, marked and unusable. Counts,
+  // reminders, export and the duplicate check already leave them out.
+  const activeApplications = useMemo(
+    () => applications.filter(app => !deletingIds.has(app.id)),
+    [applications, deletingIds],
+  );
   const [view, setView] = useState<'list' | 'board' | 'outreach'>(() => {
     const saved = localStorage.getItem('tracker_view');
     if (saved === 'board') return 'board';
@@ -1351,6 +1431,9 @@ export function Tracker() {
   const [pendingDuplicate, setPendingDuplicate] = useState<{ data: ReturnType<typeof emptyForm>; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Page-level errors: a change made outside the dialog, and failed deletes.
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [failedDeletes, setFailedDeletes] = useState<{ name: string; message: string }[]>([]);
 
   const goToPage = useCallback((page: number, options?: { replace?: boolean }) => {
     const nextPage = Math.max(1, page);
@@ -1364,6 +1447,23 @@ export function Tracker() {
       return next;
     }, options);
   }, [setSearchParams]);
+
+  // For changes made outside the dialog, which shows its own errors.
+  async function quickUpdate(id: string, updates: Partial<Application>) {
+    setUpdateError(await updateApplication(id, updates));
+  }
+
+  // One request per record: each one is removed or restored on its own answer.
+  function startDelete(ids: string[]) {
+    setFailedDeletes([]);
+    setSelectedIds(prev => new Set([...prev].filter(id => !ids.includes(id))));
+    setExpandedId(null);
+    for (const app of applications.filter(a => ids.includes(a.id))) {
+      void deleteApplication(app.id).then(message => {
+        if (message) setFailedDeletes(prev => [...prev, { name: `${app.roleTitle} at ${app.companyName}`, message }]);
+      });
+    }
+  }
 
   function showToast(message: string) {
     clearTimeout(toastTimer.current);
@@ -1418,32 +1518,32 @@ export function Tracker() {
   // Filter-row summary: the Sent count and the reply rate (replied / sent),
   // the same values the former Sent and Replied stat tiles showed.
   const stats = useMemo(() => {
-    const sent = applications.filter(a => ['sent', 'followed_up'].includes(a.outreachStatus)).length;
-    const replied = applications.filter(a => a.outreachStatus === 'replied').length;
+    const sent = activeApplications.filter(a => ['sent', 'followed_up'].includes(a.outreachStatus)).length;
+    const replied = activeApplications.filter(a => a.outreachStatus === 'replied').length;
     return { sent, replyRate: sent ? Math.round((replied / sent) * 100) : 0 };
-  }, [applications]);
+  }, [activeApplications]);
 
   // Chip counts — each uses the same predicate as the filter it labels (see the
   // `filtered` memo below). Counted over the full set, not the search results.
   const filterCounts = useMemo(() => {
-    const count = (fn: (a: Application) => boolean) => applications.filter(fn).length;
+    const count = (fn: (a: Application) => boolean) => activeApplications.filter(fn).length;
     return {
-      all: applications.length,
+      all: activeApplications.length,
       worth: count(a => calculateOutreachScore(a).worth),
       follow_up: count(a => getFollowUpDue(a) !== null),
       awaiting: count(isAwaitingResponse),
       completed: count(a => a.outreachStatus === 'replied' || a.outreachStatus === 'no_response' || a.outreachStatus === 'skipped'),
       rejected: count(a => a.applicationStatus === 'rejected'),
     } as Record<Filter, number>;
-  }, [applications]);
+  }, [activeApplications]);
 
   // Follow-up reminders
   const followUps = useMemo(() => {
-    return applications
+    return activeApplications
       .map(app => ({ app, due: getFollowUpDue(app) }))
       .filter((x): x is { app: Application; due: NonNullable<ReturnType<typeof getFollowUpDue>> } => x.due !== null)
       .sort((a, b) => a.due.daysUntil - b.due.daysUntil);
-  }, [applications]);
+  }, [activeApplications]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -1505,8 +1605,12 @@ export function Tracker() {
     setSaveError(null);
     const message = await request;
     setSaving(false);
-    if (message === null) closeModal();
-    else setSaveError(message);
+    if (message !== null) {
+      setSaveError(message);
+      return;
+    }
+    setUpdateError(null);
+    closeModal();
   }
 
   function handleSave(data: ReturnType<typeof emptyForm>) {
@@ -1515,7 +1619,7 @@ export function Tracker() {
       void finishSave(updateApplication(modalState.editId, data));
     } else {
       // Duplicate detection: check by company name + role title
-      const duplicate = applications.find(
+      const duplicate = activeApplications.find(
         a => a.companyName.toLowerCase().trim() === data.companyName.toLowerCase().trim()
           && a.roleTitle.toLowerCase().trim() === data.roleTitle.toLowerCase().trim()
       );
@@ -1544,13 +1648,19 @@ export function Tracker() {
       }
     }
     if (prefillData) {
-      return { ...emptyForm(), ...prefillData };
+      const { skillMatch } = prefillData;
+      return {
+        ...emptyForm(),
+        ...prefillData,
+        // New records hold whole numbers only; an analysis score can have a decimal.
+        ...(skillMatch && { skillMatch: { ...skillMatch, matchPercentage: Math.round(skillMatch.matchPercentage) } }),
+      };
     }
     return emptyForm();
   }
 
   // Bulk selection helpers
-  const allPageIds = paginatedItems.map(a => a.id);
+  const allPageIds = paginatedItems.filter(a => !deletingIds.has(a.id)).map(a => a.id);
   const allPageSelected = allPageIds.length > 0 && allPageIds.every(id => selectedIds.has(id));
   const someSelected = selectedIds.size > 0;
   const selectedOnPage = allPageIds.filter(id => selectedIds.has(id)).length;
@@ -1582,11 +1692,11 @@ export function Tracker() {
   }
 
   function handleBulkDelete() {
-    selectedIds.forEach(id => deleteApplication(id));
-    setSelectedIds(new Set());
-    setExpandedId(null);
+    startDelete([...selectedIds]);
     setConfirmBulkDelete(false);
   }
+
+  const exportable = sorted.filter(a => !deletingIds.has(a.id));
 
   function handleExportSelected() {
     const apps = applications.filter(a => selectedIds.has(a.id));
@@ -1594,14 +1704,20 @@ export function Tracker() {
   }
 
   function handleExportAll() {
-    exportToCsv(sorted, `applications-${filter}-${new Date().toISOString().slice(0, 10)}.csv`);
+    exportToCsv(exportable, `applications-${filter}-${new Date().toISOString().slice(0, 10)}.csv`);
   }
+
+  const pageErrors = [
+    loadError,
+    updateError,
+    failedDeletes.length > 0 ? deleteErrorText(failedDeletes) : null,
+  ].filter((message): message is string => message !== null);
 
   const filters: { key: Filter; label: string }[] = [
     { key: 'all', label: 'All' },
-    { key: 'worth', label: 'Worth Outreach' },
-    { key: 'follow_up', label: 'Needs Follow-up' },
-    { key: 'awaiting', label: 'Awaiting Response' },
+    { key: 'worth', label: 'Worth outreach' },
+    { key: 'follow_up', label: 'Needs follow-up' },
+    { key: 'awaiting', label: 'Awaiting response' },
     { key: 'completed', label: 'Completed' },
     { key: 'rejected', label: 'Rejected' },
   ];
@@ -1619,7 +1735,7 @@ export function Tracker() {
             onClick={() => {
               if (isReadOnly) {
                 setSignupPrompt({
-                  title: 'Add an Application',
+                  title: 'Add an application',
                   body: 'Create a free account to save applications, track progress, and manage your outreach workflow.',
                 });
                 return;
@@ -1631,7 +1747,7 @@ export function Tracker() {
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
               <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
             </svg>
-            Add Application
+            Add application
           </button>
       </div>
 
@@ -1646,14 +1762,14 @@ export function Tracker() {
       {/* Loading state */}
       {isLoading && (
         <div className="tracker-demo-banner animate-in" style={{ animationDelay: '0.05s' }}>
-          Loading applications…
+          Loading applications...
         </div>
       )}
 
       {/* Error state */}
-      {error && (
-        <div className="tracker-demo-banner tracker-demo-banner--error animate-in" style={{ animationDelay: '0.05s' }}>
-          {error}
+      {pageErrors.length > 0 && (
+        <div className="tracker-demo-banner tracker-demo-banner--error" role="alert">
+          {pageErrors.map(message => <p key={message}>{message}</p>)}
         </div>
       )}
 
@@ -1670,13 +1786,13 @@ export function Tracker() {
           {followUps.filter(({ due }) => due.overdue || due.daysUntil === 0).map(({ app, due }) => (
             <span key={app.id} className="tracker-banner__entry">
               <span className="tracker-banner__item tracker-dotlist">
-                <span>{app.companyName} ({app.contact?.name || 'No contact'})</span>
+                <span>{app.companyName} ({contactLabel(app.contact) || 'No contact'})</span>
                 <span className={due.overdue ? 'tracker-banner__due--overdue' : 'tracker-banner__due--today'}>{due.label}</span>
               </span>
               {!isReadOnly && (
                 <span className="tracker-banner__actions">
-                  <button className="tracker-banner__action" title="Mark follow-up sent" onClick={() => { const t = new Date(); const fd = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; updateApplication(app.id, { followUpSent: true, outreachStatus: 'followed_up', followUpDate: fd }); }}>Sent</button>
-                  <button className="tracker-banner__action" title="Skip follow-up" onClick={() => updateApplication(app.id, { outreachStatus: 'skipped' })}>Skip</button>
+                  <button className="tracker-banner__action" title="Mark follow-up sent" onClick={() => { const t = new Date(); const fd = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; quickUpdate(app.id, { followUpSent: true, outreachStatus: 'followed_up', followUpDate: fd }); }}>Mark sent</button>
+                  <button className="tracker-banner__action" title="Skip follow-up" onClick={() => quickUpdate(app.id, { outreachStatus: 'skipped' })}>Skip</button>
                 </span>
               )}
             </span>
@@ -1687,7 +1803,7 @@ export function Tracker() {
               <div className="tracker-banner__list">
                 {(bannerExpanded ? followUps : followUps.slice(0, 5)).filter(({ due }) => !due.overdue && due.daysUntil > 0).map(({ app, due }) => (
                   <span key={app.id} className="tracker-banner__item tracker-dotlist">
-                    <span>{app.companyName} ({app.contact?.name || 'No contact'})</span>
+                    <span>{app.companyName} ({contactLabel(app.contact) || 'No contact'})</span>
                     <span>{due.label}</span>
                   </span>
                 ))}
@@ -1771,7 +1887,8 @@ export function Tracker() {
             <input
               className="tracker-search"
               type="text"
-              placeholder="Search company or role..."
+              aria-label="Search applications by company, role or contact"
+              placeholder="Company or role"
               value={search}
               onChange={e => handleSearchChange(e.target.value)}
             />
@@ -1779,12 +1896,12 @@ export function Tracker() {
           {view !== 'outreach' && (
             <div className="tracker-controls__right">
               <select className="tracker-sort" aria-label="Sort applications" value={sort} onChange={e => setSort(e.target.value as SortKey)}>
-                <option value="dateApplied">Date Applied</option>
-                <option value="matchPercentage">Match Score</option>
-                <option value="outreachScore">Worth Score</option>
+                <option value="dateApplied">By date applied</option>
+                <option value="matchPercentage">By match score</option>
+                <option value="outreachScore">By outreach score</option>
               </select>
-              {sorted.length > 0 && (
-                <button className="tracker-export-btn" onClick={handleExportAll} title={`Export ${sorted.length} ${filter === 'all' ? '' : filter + ' '}applications as CSV`}>
+              {exportable.length > 0 && (
+                <button className="tracker-export-btn" onClick={handleExportAll} title={`Export ${exportable.length} ${filter === 'all' ? '' : filter + ' '}applications as CSV`}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                     <path d="M8 2v8M5 7l3 3 3-3M3 13h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
@@ -1842,9 +1959,10 @@ export function Tracker() {
       {view === 'outreach' ? (
         <OutreachQueue
           applications={outreachApps}
+          deletingIds={deletingIds}
           isSearching={search.trim().length > 0}
           isReadOnly={isReadOnly}
-          updateApplication={updateApplication}
+          updateApplication={quickUpdate}
           onEdit={(id) => setModalState({ open: true, editId: id })}
         />
       ) : sorted.length === 0 ? (
@@ -1870,9 +1988,10 @@ export function Tracker() {
       ) : view === 'board' ? (
         <KanbanView
           applications={sorted}
+          deletingIds={deletingIds}
           isReadOnly={isReadOnly}
           onUpdateStatus={(id, status) => {
-            updateApplication(id, { applicationStatus: status });
+            quickUpdate(id, { applicationStatus: status });
             showToast(`Moved to ${APP_STATUS_LABELS[status]}`);
             flashCard(id);
           }}
@@ -1884,37 +2003,41 @@ export function Tracker() {
             {paginatedItems.map(app => {
               const scoring = calculateOutreachScore(app);
               const followUp = getFollowUpDue(app);
-              const isExpanded = expandedId === app.id;
+              const isDeleting = deletingIds.has(app.id);
+              const isExpanded = expandedId === app.id && !isDeleting;
+              const toggleExpanded = () => setExpandedId(isExpanded ? null : app.id);
+              const contactText = [contactLabel(app.contact), app.contact?.role].filter(Boolean).join(', ');
               const safeJobPostingUrl = safeHttpUrl(app.jobPostingUrl);
 
               return (
                 <div
                   key={app.id}
-                  className={`tracker-card animate-in${flashId === app.id ? ' tracker-card--flash' : ''}`}
+                  className={`tracker-card animate-in${flashId === app.id ? ' tracker-card--flash' : ''}${isDeleting ? ' tracker-card--deleting' : ''}`}
                 >
                   <div
                     className="tracker-card__row"
                     role="button"
-                    tabIndex={0}
+                    tabIndex={isDeleting ? -1 : 0}
                     aria-expanded={isExpanded}
-                    onClick={() => setExpandedId(isExpanded ? null : app.id)}
-                    onKeyDown={e => {
+                    aria-disabled={isDeleting || undefined}
+                    onClick={isDeleting ? undefined : toggleExpanded}
+                    onKeyDown={isDeleting ? undefined : e => {
                       // Only toggle for keys pressed on the row itself — the
                       // checkbox, links and quick actions inside handle their own.
                       if (e.target !== e.currentTarget) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        setExpandedId(isExpanded ? null : app.id);
+                        toggleExpanded();
                       }
                     }}
                   >
                     <label className="tracker-card__checkbox" onClick={e => e.stopPropagation()}>
-                      <input className="tracker-check" type="checkbox" title="Select for export" checked={selectedIds.has(app.id)} onChange={() => toggleSelect(app.id)} />
+                      <input className="tracker-check" type="checkbox" title="Select application" disabled={isDeleting} checked={selectedIds.has(app.id)} onChange={() => toggleSelect(app.id)} />
                     </label>
                     <div className="tracker-card__main">
                       <div className="tracker-card__title">
                         <span className="tracker-card__company">{app.companyName}</span>
-                        {safeJobPostingUrl && (
+                        {safeJobPostingUrl && !isDeleting && (
                           <a className="tracker-card__link" href={safeJobPostingUrl} target="_blank" rel="noopener noreferrer" title="Open job posting" onClick={e => e.stopPropagation()}>
                             <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                               <path d="M4.5 2H2.5C1.95 2 1.5 2.45 1.5 3v6.5c0 .55.45 1 1 1H9c.55 0 1-.45 1-1V7.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -1932,10 +2055,10 @@ export function Tracker() {
                             and never re-derived. */}
                         {app.postingAgeWeeks != null && <span>Posted {postingAgeLabel(app.postingAgeWeeks)} earlier</span>}
                       </div>
-                      {app.contact && (
+                      {contactText && (
                         <div className="tracker-card__meta tracker-dotlist">
-                          <span>{app.contact.name}{app.contact.role && `, ${app.contact.role}`}</span>
-                          {app.contact.email && <span>{app.contact.email}</span>}
+                          <span>{contactText}</span>
+                          {app.contact?.email && app.contact.email !== contactLabel(app.contact) && <span>{app.contact.email}</span>}
                         </div>
                       )}
                     </div>
@@ -1966,7 +2089,8 @@ export function Tracker() {
                       )}
                     </div>
                     <div className="tracker-card__actions">
-                      {!isReadOnly && (() => {
+                      {isDeleting && <span className="tracker-deleting" role="status">Deleting...</span>}
+                      {!isReadOnly && !isDeleting && (() => {
                         const { primary, secondary } = getQuickActions(app);
                         const isRejected = app.applicationStatus === 'rejected';
                         return (
@@ -1975,7 +2099,7 @@ export function Tracker() {
                             secondary={secondary}
                             isRejected={isRejected}
                             onAction={(updates, label) => {
-                              updateApplication(app.id, updates);
+                              quickUpdate(app.id, updates);
                               showToast(`${app.companyName}: ${label}`);
                               flashCard(app.id);
                             }}
@@ -1985,24 +2109,26 @@ export function Tracker() {
                               // No stage history to restore, so reopening lands on
                               // Applied; the pipeline stepper corrects it in one click.
                               const next = isRejected ? 'applied' : 'rejected';
-                              updateApplication(app.id, { applicationStatus: next });
+                              quickUpdate(app.id, { applicationStatus: next });
                               showToast(`${app.companyName}: ${isRejected ? 'Reopened' : 'Marked as rejected'}`);
                               flashCard(app.id);
                             }}
                           />
                         );
                       })()}
-                      <button
-                        className="tracker-btn tracker-btn--icon"
-                        title="Show details"
-                        onClick={e => { e.stopPropagation(); setExpandedId(isExpanded ? null : app.id); }}
-                      >
-                        <span className={`tracker-card__chevron${isExpanded ? ' tracker-card__chevron--open' : ''}`}>
-                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                            <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        </span>
-                      </button>
+                      {!isDeleting && (
+                        <button
+                          className="tracker-btn tracker-btn--icon"
+                          title="Show details"
+                          onClick={e => { e.stopPropagation(); toggleExpanded(); }}
+                        >
+                          <span className={`tracker-card__chevron${isExpanded ? ' tracker-card__chevron--open' : ''}`}>
+                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                              <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -2012,7 +2138,7 @@ export function Tracker() {
                       isReadOnly={isReadOnly}
                       onEdit={() => setModalState({ open: true, editId: app.id })}
                       onDelete={() => setConfirmDelete({ open: true, appId: app.id, appTitle: app.roleTitle, appCompany: app.companyName })}
-                      onUpdate={(id, updates) => updateApplication(id, updates)}
+                      onUpdate={quickUpdate}
                     />
                   )}
                 </div>
@@ -2086,7 +2212,7 @@ export function Tracker() {
           warning="This action cannot be undone."
           confirmLabel="Delete"
           variant="destructive"
-          onConfirm={() => { deleteApplication(confirmDelete.appId); setExpandedId(null); setConfirmDelete({ open: false, appId: '', appTitle: '', appCompany: '' }); }}
+          onConfirm={() => { startDelete([confirmDelete.appId]); setConfirmDelete({ open: false, appId: '', appTitle: '', appCompany: '' }); }}
           onCancel={() => setConfirmDelete({ open: false, appId: '', appTitle: '', appCompany: '' })}
         />
       )}
