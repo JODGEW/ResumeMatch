@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type { Application } from '../types/tracker';
 import { SAMPLE_DATA, calculateOutreachScore } from '../types/tracker';
@@ -75,6 +75,13 @@ export function useApplications() {
   const isDemo = userEmail === 'demo123@resumeapp.com';
 
   const [applications, setApplications] = useState<Application[]>([]);
+  // Records with a delete request in flight: hidden, but kept in the list so that
+  // a failed delete shows its record again in place, with nothing else touched.
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
+  const visibleApplications = useMemo(
+    () => applications.filter(app => !deletingIds.has(app.id)),
+    [applications, deletingIds],
+  );
   const [isLoading, setIsLoading] = useState(!isDemo);
   const [error, setError] = useState<string | null>(null);
   const hasFetched = useRef(false);
@@ -176,19 +183,20 @@ export function useApplications() {
   }, []);
 
   const deleteApplication = useCallback(async (id: string) => {
-    const prev = applications;
     // Optimistic delete
-    setApplications(apps => apps.filter(app => app.id !== id));
+    setDeletingIds(ids => new Set(ids).add(id));
+    // Cleared here, not on success: in a bulk delete, a later success would
+    // remove the reason why another record came back.
+    setError(null);
 
     try {
       await api.deleteApplication(id);
-      setError(null);
+      setApplications(apps => apps.filter(app => app.id !== id));
     } catch (err) {
-      // Revert on failure
-      setApplications(prev);
       setError(extractApiErrorMessage(err, 'Failed to delete application'));
     }
-  }, [applications]);
+    setDeletingIds(ids => new Set([...ids].filter(other => other !== id)));
+  }, []);
 
   const noopAddApplication = useCallback(async () => null, []);
   const noopUpdateApplication = useCallback(async () => null, []);
@@ -208,7 +216,7 @@ export function useApplications() {
   }
 
   return {
-    applications,
+    applications: visibleApplications,
     isReadOnly: false,
     isLoading,
     error,

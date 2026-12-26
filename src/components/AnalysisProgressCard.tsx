@@ -305,7 +305,7 @@ export function AnalysisProgressCard({
                 ? 'Still working on it. You can safely leave this page. Your report saves automatically, and you can find it in History later.'
                 : 'You can safely leave — your report saves automatically and will appear in your History.'}
             </p>
-            <p className="apc__footer-meta">Usually about 30 seconds · {elapsed}s elapsed</p>
+            <p className="apc__footer-meta">Usually under a minute · {elapsed}s elapsed</p>
             <div className="apc__footer-links">
               <Link to="/history" state={{ pendingAnalysisId: analysisId }}>Go to History</Link>
               <span className="apc__footer-divider" />

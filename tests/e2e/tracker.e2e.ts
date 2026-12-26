@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 
 import { buildSampleData, type Application } from '../../src/types/tracker'
 
@@ -514,3 +514,94 @@ for (const { name, response, summary } of [
     await expect(header).not.toContainText('·')
   })
 }
+
+// A failed delete puts back only its own record, in its old place.
+
+/** Holds every DELETE until its id is answered with a status. */
+async function holdDeletes(context: BrowserContext): Promise<{ pending: () => string[]; answer: (id: string, status: number) => Promise<void> }> {
+  const held = new Map<string, Route>()
+  await context.route('https://api.qa.invalid/applications/**', (route, request) => {
+    if (request.method() !== 'DELETE') return route.fallback()
+    held.set(new URL(request.url()).pathname.split('/').pop() ?? '', route)
+  })
+  return {
+    pending: () => [...held.keys()].sort(),
+    answer: (id, status) => held.get(id)!.fulfill({
+      status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { message: 'Application deleted' } : { error: 'Internal server error' }),
+    }),
+  }
+}
+
+/** Fixture companies in the order the page shows them. */
+async function shownCompanies(page: Page): Promise<string[]> {
+  const text = await page.locator('body').innerText()
+  return FIXTURE.map(app => ({ name: app.companyName, at: text.indexOf(app.companyName) }))
+    .filter(entry => entry.at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .map(entry => entry.name)
+}
+
+async function bulkDelete(page: Page, apps: Application[]) {
+  for (const app of apps) await row(page, app.companyName).getByRole('checkbox').check()
+  await page.getByRole('button', { name: `Delete (${apps.length})`, exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+  for (const app of apps) await expect(row(page, app.companyName)).toHaveCount(0)
+}
+
+/** Companies of the listed fixture ids removed from the original order. */
+function without(order: string[], apps: Application[]): string[] {
+  return order.filter(name => !apps.some(app => app.companyName === name))
+}
+
+test('Bulk delete: only the failed record comes back, in its old place, with the reason', async ({ context, page }) => {
+  await openTracker(context, page)
+  const order = await shownCompanies(page)
+  const [first, failed, last] = [1, 2, 3].map(i => FIXTURE.find(app => app.companyName === order[i])!)
+  const deletes = await holdDeletes(context)
+  await bulkDelete(page, [first, failed, last])
+  await expect.poll(deletes.pending).toEqual([first.id, failed.id, last.id].sort())
+
+  await deletes.answer(first.id, 200)
+  await deletes.answer(failed.id, 500)
+  await expect(row(page, failed.companyName)).toHaveCount(1)
+  await deletes.answer(last.id, 200)
+
+  await expect(page.getByText('Failed to delete application')).toBeVisible()
+  await expect.poll(() => shownCompanies(page)).toEqual(without(order, [first, last]))
+})
+
+for (const reversed of [false, true]) {
+  test(`Bulk delete: two neighbours that both fail keep their order${reversed ? ' when answered in reverse' : ''}`, async ({ context, page }) => {
+    await openTracker(context, page)
+    const order = await shownCompanies(page)
+    const pair = [1, 2].map(i => FIXTURE.find(app => app.companyName === order[i])!)
+    const deletes = await holdDeletes(context)
+    await bulkDelete(page, pair)
+    await expect.poll(deletes.pending).toHaveLength(2)
+
+    for (const app of reversed ? [...pair].reverse() : pair) {
+      await deletes.answer(app.id, 500)
+      await expect(row(page, app.companyName)).toHaveCount(1)
+    }
+    expect(await shownCompanies(page)).toEqual(order)
+  })
+}
+
+test('Delete: a failure keeps an edit made to another record in the meantime', async ({ context, page }) => {
+  await openTracker(context, page)
+  const order = await shownCompanies(page)
+  const [deleted, edited] = [1, 2].map(i => FIXTURE.find(app => app.companyName === order[i])!)
+  const deletes = await holdDeletes(context)
+  await bulkDelete(page, [deleted])
+  await expect.poll(deletes.pending).toEqual([deleted.id])
+
+  const dialog = await openEditDialog(page, edited)
+  await dialog.getByLabel('Role title').fill('Edited Synthetic Role')
+  await dialog.locator('button[type="submit"]').click()
+  await expect(dialog).toHaveCount(0)
+
+  await deletes.answer(deleted.id, 500)
+  await expect(row(page, deleted.companyName)).toHaveCount(1)
+  await expect(page.getByText('Edited Synthetic Role').first()).toBeVisible()
+  expect(await shownCompanies(page)).toEqual(order)
+})

@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useCallback,
+  startTransition,
   type ReactNode,
 } from 'react';
 import {
@@ -21,7 +22,7 @@ import {
 import { Hub } from 'aws-amplify/utils';
 import { useNavigate } from 'react-router-dom';
 import { clearUserScopedStorage } from '../utils/appStorage';
-import { isAccountLinkRetry, isEmailNotVerified, oauthFailureMessage } from '../utils/oauthLinking';
+import { isAccountLinkRetry, oauthFailureMessage } from '../utils/oauthLinking';
 
 interface User {
   email: string;
@@ -55,10 +56,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     DEV_MODE ? { email: 'dev@example.com', name: 'Dev User' } : null,
   );
   // Only show loading spinner if there might be an active session to restore.
-  // OAuth callback (?code=) always needs loading; otherwise, check if tokens exist in storage.
-  const hasOAuthCode = !DEV_MODE && new URLSearchParams(window.location.search).has('code');
+  // An OAuth callback (?code= or ?error=) always needs loading; otherwise, check if tokens exist in storage.
+  const [isOAuthCallback] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return !DEV_MODE && ['code', 'error', 'error_description'].some(key => params.has(key));
+  });
   const hasTokens = !DEV_MODE && Object.keys(localStorage).some(k => k.startsWith(COGNITO_STORAGE_PREFIX));
-  const [isLoading, setIsLoading] = useState(hasOAuthCode || hasTokens);
+  const [isLoading, setIsLoading] = useState(isOAuthCallback || hasTokens);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const authCheckId = useRef(0);
@@ -112,17 +116,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoadingMessage(null);
   }, [getAuthenticatedUser]);
 
+  // A failure that will not be retried. Takes over from checkAuth: an existing
+  // session outlives a failed Google sign-in, so the error is for signed-out
+  // users only.
+  const finishOAuthFailure = useCallback(async (failureData: unknown) => {
+    console.error('OAuth sign-in failed:', failureData);
+    sessionStorage.removeItem(OAUTH_LINK_RETRY_KEY);
+    const requestId = ++authCheckId.current;
+    const authenticatedUser = await getAuthenticatedUser();
+    if (requestId !== authCheckId.current) return;
+    // The router navigates in a transition. Everything else joins it, or the
+    // landing page would show for a moment before the sign-in page.
+    startTransition(() => {
+      setUser(authenticatedUser);
+      if (!authenticatedUser) {
+        setAuthError(oauthFailureMessage(failureData));
+        // Cognito redirects to `/`, but only the sign-in page shows authError.
+        // Without callback parameters the user just left Google's page: stay.
+        if (isOAuthCallback) navigateRef.current('/login', { replace: true });
+      }
+      setIsLoading(false);
+      setLoadingMessage(null);
+    });
+  }, [getAuthenticatedUser, isOAuthCallback]);
+
   // Shared handler for OAuth error redirects. Runs at most once per page load
   // (the mount-time URL check and the Hub event can both observe the same
-  // failure). Returns true when a link-retry redirect was initiated, in which
-  // case the caller must not run checkAuth — it would flash the landing page
-  // while the redirect is departing.
+  // failure). The ref also survives StrictMode's dev-mode effect re-run, whose
+  // second pass sees a cleaned URL.
   const oauthFailureHandled = useRef(false);
-  // Survives StrictMode's dev-mode effect re-run: the second pass sees a
-  // cleaned URL, so it must learn from this ref that a redirect is departing.
-  const oauthRetryDeparting = useRef(false);
-  const handleOAuthFailure = useCallback((failureData: unknown): boolean => {
-    if (oauthFailureHandled.current) return false;
+  const handleOAuthFailure = useCallback((failureData: unknown) => {
+    if (oauthFailureHandled.current) return;
     oauthFailureHandled.current = true;
     window.history.replaceState({}, '', window.location.pathname);
 
@@ -131,29 +155,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // existing email/password account and aborted the duplicate signup.
       // Retry once — the second redirect signs into the linked account.
       sessionStorage.setItem(OAUTH_LINK_RETRY_KEY, '1');
-      oauthRetryDeparting.current = true;
       setIsLoading(true);
       setLoadingMessage('Finishing sign-in...');
-      signInWithRedirect({ provider: 'Google' }).catch((err) => {
-        console.error('OAuth retry after account link failed:', err);
-        sessionStorage.removeItem(OAUTH_LINK_RETRY_KEY);
-        oauthRetryDeparting.current = false;
-        setAuthError('Google sign-in failed. Please try again.');
-        setIsLoading(false);
-        setLoadingMessage(null);
-      });
-      return true;
+      signInWithRedirect({ provider: 'Google' }).catch(finishOAuthFailure);
+      return;
     }
 
-    sessionStorage.removeItem(OAUTH_LINK_RETRY_KEY);
-    console.error('OAuth sign-in failed:', failureData);
-    setAuthError(oauthFailureMessage(failureData));
-    // Cognito redirects to `/`, but only the sign-in page shows authError.
-    if (isEmailNotVerified(failureData)) navigateRef.current('/login', { replace: true });
-    setIsLoading(false);
-    setLoadingMessage(null);
-    return false;
-  }, []);
+    void finishOAuthFailure(failureData);
+  }, [finishOAuthFailure]);
 
   useEffect(() => {
     if (DEV_MODE) return;
@@ -164,6 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionStorage.removeItem(OAUTH_LINK_RETRY_KEY);
         // Clean up OAuth params from the URL
         window.history.replaceState({}, '', window.location.pathname);
+        setAuthError(null);
         checkAuth();
       }
       if (payload.event === 'signInWithRedirect_failure') {
@@ -184,8 +194,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const oauthError = params.get('error_description') || params.get('error');
     if (oauthError) handleOAuthFailure(oauthError);
 
-    // Still check on mount for existing sessions (e.g. page refresh while already logged in)
-    if (!oauthRetryDeparting.current) checkAuth();
+    // Still check on mount for existing sessions (e.g. page refresh while already logged in).
+    // Not after an OAuth failure: its handler either checks itself or is redirecting,
+    // and ending the loading state here would flash the landing page.
+    if (!oauthFailureHandled.current) checkAuth();
 
     return () => unsubscribe();
   }, [checkAuth, clearAuthenticatedUser, handleOAuthFailure]);
@@ -229,6 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function login(email: string, password: string) {
+    setAuthError(null);
     if (DEV_MODE) {
       setUser({ email, name: 'Dev User' });
       return;

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { siteConfig } from '../config/site';
 import {
   EMAIL_NOT_VERIFIED_SENTINEL,
   isAccountLinkRetry,
@@ -64,6 +65,11 @@ describe('oauthFailureMessage', () => {
     expect(message).toMatch(/verify your email/i);
     expect(message).toMatch(/email and password/);
     expect(message).not.toMatch(/try again/i);
+  });
+
+  it('gives the support address for an unverified email, since the app cannot verify it again', () => {
+    expect(oauthFailureMessage(NOT_VERIFIED_WRAPPED)).toContain(siteConfig.supportEmail);
+    expect(oauthFailureMessage('access_denied')).not.toContain(siteConfig.supportEmail);
   });
 
   it('keeps the existing message for every other failure', () => {

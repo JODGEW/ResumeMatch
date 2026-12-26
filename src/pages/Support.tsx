@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { POLL_TIMEOUT_MS } from '../hooks/usePolling';
 import { MAX_RESUME_PAGES } from '../utils/textLimits';
 import { LegalLayout } from '../components/LegalLayout';
 import type { LegalTocItem } from '../components/LegalLayout';
@@ -90,10 +91,10 @@ export function Support() {
           <div className="support-qa__item">
             <h3>My analysis is stuck or failed</h3>
             <p>
-              Analyses normally finish within a couple of minutes. The results page keeps checking for two
-              minutes and then tells you it can no longer see the status — a report that does finish
-              still saves to your History. If nothing appears there, run the analysis again; if it
-              happens twice, email us with the role title and rough time.
+              Analyses normally finish within a couple of minutes. The results page keeps checking
+              for {POLL_TIMEOUT_MS / 60_000} minutes and then tells you it can no longer see the
+              status — a report that does finish still saves to your History. If nothing appears there,
+              run the analysis again; if it happens twice, email us with the role title and rough time.
             </p>
           </div>
           <div className="support-qa__item">
