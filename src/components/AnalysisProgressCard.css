@@ -52,7 +52,7 @@
   margin: 0 0 26px;
   max-width: 380px;
   font-size: 14.5px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -92,9 +92,7 @@
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .apc__context-line {
@@ -241,7 +239,7 @@
 .apc__footer-note {
   margin: 0 0 6px;
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
@@ -365,7 +363,7 @@
 .analysis-progress-card__desc {
   font-size: 0.875rem;
   color: var(--text-secondary);
-  line-height: 1.6;
+  line-height: 1.5;
   max-width: 26rem;
   margin: 0 auto;
 }

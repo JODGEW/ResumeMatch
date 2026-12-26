@@ -164,7 +164,7 @@
 }
 
 .results-last-interview__meta {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.1;
   color: var(--text-tertiary);
 }
@@ -263,7 +263,7 @@
 .results-experience__body {
   font-size: 13.5px;
   color: var(--text-secondary);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .results-experience__detail {
@@ -470,7 +470,7 @@
 .results-keyword-note {
   margin: 16px 0 0;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -718,7 +718,7 @@
 .results-diff-callout__body {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -760,7 +760,7 @@
   margin: 0 0 16px;
   color: var(--text-muted);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .results-no-rewrites__cta {
@@ -1058,13 +1058,11 @@
   font-weight: 500;
   color: var(--text-primary);
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .modal-meta {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;

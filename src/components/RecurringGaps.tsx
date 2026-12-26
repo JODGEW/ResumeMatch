@@ -38,8 +38,7 @@ export function RecurringGaps({ analyses }: Props) {
         </span>
       </div>
       <p className="recurring-gaps__intro">
-        Requirements that keep appearing across the jobs you analyze and stay
-        missing from your resume
+        Requirements your resume misses across several jobs
       </p>
       <div className="recurring-gaps__chips">
         {shown.map(g => (

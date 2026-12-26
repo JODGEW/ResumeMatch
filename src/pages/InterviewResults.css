@@ -281,33 +281,6 @@
   padding: 3px 10px;
 }
 
-.ir-details-toggle {
-  background: none;
-  border: none;
-  color: var(--link);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 510;
-  cursor: pointer;
-  padding: 0;
-  transition: color 0.15s;
-}
-
-.ir-details-toggle:hover {
-  color: var(--link-hover);
-}
-
-.ir-details-callout {
-  background: var(--surface-inset);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px 20px;
-  margin-bottom: 20px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
-
 .ir-clarity-banner {
   display: flex;
   align-items: flex-start;
@@ -318,7 +291,7 @@
   padding: 14px 18px;
   margin-bottom: 20px;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
@@ -421,7 +394,7 @@
   border-top: 1px solid var(--border-subtle);
   padding-top: 14px;
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
@@ -487,7 +460,7 @@
 .ir-feedback__empty {
   margin: 6px 0 0;
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -601,7 +574,7 @@
 .ir-state-banner__body p {
   margin: 0;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
@@ -649,7 +622,7 @@
 
 .ir-turn__label {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 590;
   letter-spacing: 1px;
   color: var(--text-tertiary);
@@ -769,7 +742,7 @@
 
 .ir-fillers {
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--text-tertiary);
 }
 

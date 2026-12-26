@@ -224,7 +224,7 @@ export function History() {
         }
       } catch (err) {
         if (cancelled) return;
-        setError(extractApiErrorMessage(err, 'Failed to load history'));
+        setError(extractApiErrorMessage(err, 'Could not load your history. Refresh the page to try again.'));
         setLoading(false);
       }
     }
@@ -275,7 +275,7 @@ export function History() {
       // The rewrite guard can legitimately produce zero edits. Say so rather
       // than handing back a DOCX identical to the resume they uploaded.
       if (original?.trim() && text.trim() === original.trim()) {
-        setDownloadError('No safe rewrites for this analysis — open it to see what would close the gaps.');
+        setDownloadError('No safe edits for this analysis. Open it to see what would close the gaps.');
         setDownloadingId(null);
         return;
       }
@@ -299,7 +299,7 @@ export function History() {
       const jobDescription = source.jobDescription || '';
 
       if (!resumeText.trim() || !jobDescription.trim()) {
-        setInterviewError('Could not find the resume and job description for this analysis.');
+        setInterviewError('Could not find the resume and job description for this analysis. Start a new analysis instead.');
         return;
       }
 
@@ -380,7 +380,7 @@ export function History() {
               className="history-search__input"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              placeholder="Search role or company..."
+              placeholder="Role or company"
               aria-label="Search role or company"
             />
           </div>
@@ -446,7 +446,7 @@ export function History() {
                         </div>
 
                         <p className="history-row__summary">
-                          Comparing against the job description — scoring match, keyword gaps, and experience alignment.
+                          Scoring the match, keyword gaps and experience
                         </p>
 
                         <div className="history-row__indeterminate" aria-hidden="true">

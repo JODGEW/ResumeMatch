@@ -62,7 +62,7 @@ export function Signup() {
     } catch (err) {
       setError(
         friendlyPasswordPolicyError(err)
-          ?? (err instanceof Error ? err.message : 'Sign-up failed.')
+          ?? (err instanceof Error ? err.message : 'Sign-up failed. Please try again.')
       );
     } finally {
       setLoading(false);
@@ -78,7 +78,7 @@ export function Signup() {
       setResent(true);
       restart();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to resend code.');
+      setError(err instanceof Error ? err.message : 'Could not resend the code. Please try again.');
     } finally {
       setResending(false);
     }
@@ -97,7 +97,7 @@ export function Signup() {
       await login(email, password);
       navigate('/upload');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Confirmation failed.');
+      setError(err instanceof Error ? err.message : 'Could not verify your email. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -118,7 +118,7 @@ export function Signup() {
       switcher={<AuthSwitch prompt="Have an account?" to="/login" label="Sign in" disabled={loading} />}
       subtitle={
         step === 'register' ? (
-          'Start matching your resume in under a minute.'
+          'Start matching your resume in under a minute'
         ) : (
           <>
             We sent a verification code to{' '}
@@ -150,7 +150,7 @@ export function Signup() {
               setError('');
               clearAuthError();
               signInWithRedirect({ provider: 'Google' }).catch((err) => {
-                setError(err instanceof Error ? err.message : 'Google sign-up failed');
+                setError(err instanceof Error ? err.message : 'Google sign-up failed. Please try again.');
               });
             }}
           >
@@ -191,7 +191,6 @@ export function Signup() {
                   className="auth-input"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Create a strong password"
                   required
                   autoComplete="new-password"
                 />
@@ -217,7 +216,6 @@ export function Signup() {
                   className={`auth-input${confirmPassword.length > 0 && confirmPassword !== password ? ' is-error' : ''}`}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter your password"
                   required
                   autoComplete="new-password"
                 />
@@ -257,7 +255,7 @@ export function Signup() {
           {resent && (
             <div className="auth-banner auth-banner--success" role="status">
               <SuccessIcon />
-              <span>A new code has been sent to your email.</span>
+              <span>A new code has been sent to your email</span>
             </div>
           )}
 

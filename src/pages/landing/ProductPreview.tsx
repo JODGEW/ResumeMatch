@@ -189,7 +189,7 @@ export function ProductPreview() {
               ))}
             </div>
             <p className="landing-kwcard__note">
-              These are real gaps, not phrasing differences — see the priorities and suggestions
+              These are real gaps, not phrasing differences. See the priorities and suggestions
               below to close them.
             </p>
           </div>

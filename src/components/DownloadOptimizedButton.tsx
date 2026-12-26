@@ -85,7 +85,7 @@ const DownloadOptimizedButton: React.FC<DownloadOptimizedButtonProps> = ({
       </button>
 
       <p className="download-optimized__hint">
-        Optimized for ATS parsing — paste into your preferred template
+        Optimized for ATS parsing. Paste into your preferred template.
       </p>
 
       {error && (

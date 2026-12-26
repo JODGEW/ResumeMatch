@@ -1412,10 +1412,8 @@
   flex-shrink: 0;
 }
 
-.landing-session__ai-link {
-  font-size: 10px;
-  color: var(--link);
-  font-weight: 510;
+.landing-session__info {
+  color: var(--text-muted);
 }
 
 /* .ir-overall: one bordered box, ring | summary, costliest row along the

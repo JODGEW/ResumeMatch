@@ -244,8 +244,8 @@ export function AnalysisProgressCard({
 
   const title = isComplete ? 'Analysis complete' : 'Resume analysis in progress';
   const subtitle = isComplete
-    ? 'Your match score and targeted suggestions are ready.'
-    : 'We\'re comparing your resume against the job description and preparing targeted improvement suggestions.';
+    ? 'Your match score and suggestions are ready'
+    : 'We\'re scoring the match and preparing suggestions';
   const compareLine = isComplete && roleLabel
     ? `vs. ${roleLabel}`
     : 'Comparing with your job description';
@@ -302,8 +302,8 @@ export function AnalysisProgressCard({
           <>
             <p className="apc__footer-note">
               {longRunning
-                ? 'Still working on it. You can safely leave this page. Your report saves automatically, and you can find it in History later.'
-                : 'You can safely leave — your report saves automatically and will appear in your History.'}
+                ? 'Still working on it. You can leave: your report saves to History automatically.'
+                : 'You can leave this page. Your report saves to History automatically.'}
             </p>
             <p className="apc__footer-meta">Usually under a minute · {elapsed}s elapsed</p>
             <div className="apc__footer-links">

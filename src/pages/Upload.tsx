@@ -16,7 +16,7 @@ const STORAGE_KEY = 'resumematch_last_resume';
 // Static "What we score" list from the design bundle.
 const SCORED = [
   'Technical skills & tools vs. the role',
-  'Keyword coverage against the posting',
+  'Keyword coverage',
   'Experience & seniority fit',
   'ATS-friendly resume formatting',
 ];
@@ -31,9 +31,9 @@ type Stage = 'idle' | 'requesting' | 'processing' | 'uploading' | 'done';
 
 const STAGE_LABELS: Record<Stage, string> = {
   idle: '',
-  requesting: 'Getting upload URL...',
+  requesting: 'Preparing upload...',
   processing: 'Preparing analysis...',
-  uploading: 'Uploading resume to S3...',
+  uploading: 'Uploading resume...',
   done: 'Redirecting to results...',
 };
 
@@ -226,7 +226,7 @@ export function Upload() {
     <div className="page-container upload-page">
       <div className="upload-head animate-in">
         <h1>New Analysis</h1>
-        <p>Paste a job description and pick your resume — we'll score the match, usually in under a minute.</p>
+        <p>Score your resume against a job description. Usually takes under a minute.</p>
       </div>
 
       {error && (
@@ -262,7 +262,7 @@ export function Upload() {
               <span className="upload-panel__step">1</span>
               <div className="upload-panel__heading">
                 <h2 className="upload-panel__title" id="upload-jd-heading">Job Description</h2>
-                <div className="upload-panel__sub">Paste the text straight from the posting</div>
+                <div className="upload-panel__sub" id="upload-jd-hint">Paste the full text, including requirements</div>
               </div>
             </div>
 
@@ -271,7 +271,8 @@ export function Upload() {
               aria-invalid={isOverLimit || undefined}
               value={jobDescription}
               onChange={(e) => setJobDescription(e.target.value)}
-              placeholder="Paste the job description here — include requirements, responsibilities, and preferred qualifications for the sharpest match."
+              aria-describedby="upload-jd-hint"
+              placeholder="We are hiring a..."
               className="upload-textarea"
               disabled={isSubmitting}
             />
@@ -280,7 +281,7 @@ export function Upload() {
               <span className={`upload-count ${isOverLimit ? 'upload-count--over' : ''}`}>
                 {charCount
                   ? `${wordCount.toLocaleString()} words · ${charCount.toLocaleString()}${isOverLimit ? ` / ${MAX_JD_CHARS.toLocaleString()}` : ''} characters`
-                  : 'Waiting for a job description…'}
+                  : `Up to ${MAX_JD_CHARS.toLocaleString()} characters`}
               </span>
               <button
                 type="button"
@@ -358,7 +359,7 @@ export function Upload() {
                 <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.3" />
                 <path d="M8 7.2v3.4M8 5.2v.01" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
               </svg>
-              <span>Nothing is saved to job boards. Your resume is only used to compute the match.</span>
+              <span>Nothing is saved to job boards. Your resume is used for your analyses and mock interviews.</span>
             </p>
           </section>
         </div>
@@ -389,7 +390,7 @@ export function Upload() {
         <SignupPromptModal
           onClose={() => setShowSignupPrompt(false)}
           title="Run Your Own Analysis"
-          body="Create a free account to match your resume against any job description — free, no card."
+          body="Create a free account to match your resume against any job description. No card needed."
         />
       )}
     </div>

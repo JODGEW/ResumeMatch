@@ -110,7 +110,7 @@ export function Dashboard() {
         const data = await getAnalysisHistory();
         if (!cancelled) setAnalyses(data);
       } catch (err) {
-        if (!cancelled) setError(extractApiErrorMessage(err, 'Failed to load data'));
+        if (!cancelled) setError(extractApiErrorMessage(err, 'Could not load analysis costs. Refresh the page to try again.'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -159,7 +159,7 @@ export function Dashboard() {
         <div className="dash-header">
           <div>
             <h1>Analysis costs</h1>
-            <p>Estimated AI and processing cost of each resume analysis run on this account.</p>
+            <p>Estimated AI and processing cost of each analysis on this account</p>
           </div>
         </div>
       </div>
@@ -171,7 +171,7 @@ export function Dashboard() {
       )}
 
       {error && (
-        <div className="upload-error animate-in">
+        <div className="history-alert animate-in">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <circle cx="8" cy="8" r="7" stroke="var(--danger)" strokeWidth="1.5" />
             <path d="M8 5v3.5M8 10.5v.5" stroke="var(--danger)" strokeWidth="1.5" strokeLinecap="round" />
@@ -197,7 +197,7 @@ export function Dashboard() {
             <div className="dash-stat">
               <dt className="dash-stat__label">Lowest to highest</dt>
               <dd className="dash-stat__value">
-                {formatCost(stats.minCost)} – {formatCost(stats.maxCost)}
+                {formatCost(stats.minCost)} to {formatCost(stats.maxCost)}
               </dd>
               <dd className="dash-stat__sub">per completed analysis</dd>
             </div>
@@ -234,7 +234,7 @@ export function Dashboard() {
                           {formatDate(row.timestamp ?? row.createdAt)}
                         </td>
                         <td className="dash-table__td dash-table__td--file">
-                          {row.jobTitle ?? row.fileName ?? '—'}
+                          {row.jobTitle ?? row.fileName ?? 'Untitled'}
                           {row.status !== 'completed' && (
                             <span className={`dash-table__status${row.status === 'failed' ? ' dash-table__status--failed' : ''}`}>
                               {row.status === 'failed' ? 'Failed' : getStatusLabel(row.status)}
@@ -242,7 +242,7 @@ export function Dashboard() {
                           )}
                         </td>
                         <td className="dash-table__td dash-table__td--score dash-table__td--right">
-                          {row.status === 'completed' && row.matchScore != null ? row.matchScore : '—'}
+                          {row.status === 'completed' && row.matchScore != null ? row.matchScore : 'N/A'}
                         </td>
                         <td className="dash-table__td dash-table__td--cost dash-table__td--right">
                           {row.status === 'completed' ? (
@@ -250,7 +250,7 @@ export function Dashboard() {
                               {formatCost(row.cost)}
                               {!hasRealCost(row) && <span className="dash-table__est">~</span>}
                             </>
-                          ) : '—'}
+                          ) : 'N/A'}
                         </td>
                         <td className="dash-table__td dash-table__td--total dash-table__td--right">
                           {formatCost(row.runningTotal)}
@@ -262,7 +262,7 @@ export function Dashboard() {
               </div>
               {hasEstimate && (
                 <p className="dash-ledger__foot">
-                  ~ marks an estimate. Older analyses have no token usage data, so their cost is estimated from keyword count.
+                  ~ = estimated from keyword count (no token data)
                 </p>
               )}
               {totalPages > 1 && (
