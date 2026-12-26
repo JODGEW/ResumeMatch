@@ -226,7 +226,7 @@ export function Upload() {
     <div className="page-container upload-page">
       <div className="upload-head animate-in">
         <h1>New Analysis</h1>
-        <p>Paste a job description and pick your resume — we'll score the match in seconds.</p>
+        <p>Paste a job description and pick your resume — we'll score the match, usually in under a minute.</p>
       </div>
 
       {error && (

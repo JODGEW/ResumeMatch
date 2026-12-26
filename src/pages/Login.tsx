@@ -76,6 +76,9 @@ export function Login() {
       className="auth-btn auth-btn--soft"
       disabled={busy}
       onClick={() => {
+        setError('');
+        setShowGoogleHint(false);
+        clearAuthError();
         signInWithRedirect({ provider: 'Google' }).catch((err) => {
           setError(err instanceof Error ? err.message : 'Google sign-in failed');
         });

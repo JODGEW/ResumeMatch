@@ -274,7 +274,7 @@ describe('timeout and missing-upload copy', () => {
     vi.restoreAllMocks();
   });
 
-  function render(mode: 'timeout' | 'upload_missing') {
+  function render(mode: 'active' | 'timeout' | 'upload_missing') {
     return renderToStaticMarkup(
       <MemoryRouter>
         <AnalysisProgressCard mode={mode} analysisId="a1" />
@@ -293,6 +293,12 @@ describe('timeout and missing-upload copy', () => {
     expect(text).toContain('Check again');
     expect(text).toContain('Start a new analysis');
     expect(text).not.toMatch(/failed|could not be completed/i);
+  });
+
+  it('gives the same duration as the rest of the product while it runs', () => {
+    const html = render('active');
+    expect(html).toContain('Usually under a minute');
+    expect(html).not.toContain('30 seconds');
   });
 
   it('tells the user the file did not reach us', () => {

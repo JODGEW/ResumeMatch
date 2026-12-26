@@ -23,7 +23,7 @@ export function Privacy() {
       intro="How ResumeMatch collects, uses, stores, and protects your data."
       chips={CHIPS}
       toc={TOC}
-      lastUpdated="July 20, 2026"
+      lastUpdated="December 26, 2026"
       ctaTitle="Your data stays yours. Your match score is one upload away."
     >
       <LegalSection id="s1" num="01" title="What we store">
@@ -60,8 +60,11 @@ export function Privacy() {
           Email <a href={`mailto:${siteConfig.supportEmail}`}>{siteConfig.supportEmail}</a> and we
           will delete your account and all stored data — your resume files and text, job
           descriptions, analyses, interview transcripts, and tracker entries — within{' '}
-          <strong>7 days</strong>. System logs are the one exception; they expire on their own
-          schedule (see section 5). Self-serve deletion from within the app is coming.
+          <strong>7 days</strong>. There are two exceptions: system logs expire on their own schedule
+          (see section 5), and automatic database backups, which can include your account record,
+          resume text, job descriptions, analyses, and tracker entries, are kept for up to{' '}
+          <strong>{siteConfig.backupRetentionDays} days</strong> after deletion. Self-serve
+          deletion from within the app is coming.
         </p>
       </LegalSection>
 
@@ -81,14 +84,20 @@ export function Privacy() {
           </li>
           <li>
             <strong>Deepgram</strong> — speech-to-text for mock interviews. Receives your interview
-            audio; returns text. All requests are sent with Deepgram&apos;s model-improvement
-            opt-out.
+            audio, plus a short list of terms (such as technologies and employer names) taken from
+            your resume and job description to improve recognition; returns text. All requests are
+            sent with Deepgram&apos;s model-improvement opt-out.
           </li>
           <li>
             <strong>Hunter.io</strong> — used only in the outreach feature, to look up publicly
             listed contact information for a company you are researching. It receives only that
-            company&apos;s domain name. It never receives your resume, your job descriptions, or
-            your identity.
+            company&apos;s name, or its domain name if you enter one. It never receives your
+            resume, your job descriptions, or your identity.
+          </li>
+          <li>
+            <strong>Stripe</strong> — payment processing. ResumeMatch is free during beta and paid
+            plans are not available yet. Once they are, your email address and an account
+            identifier are sent only when you start a payment.
           </li>
         </ul>
       </LegalSection>

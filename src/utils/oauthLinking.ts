@@ -1,3 +1,5 @@
+import { siteConfig } from '../config/site';
+
 // Sentinel raised by the Cognito Pre Sign-Up linking trigger
 // (backend repo lambdas/preSignUpLink/lambda_function.py) after it links a
 // first-time Google sign-in to an existing email/password account and aborts
@@ -33,9 +35,12 @@ export function isEmailNotVerified(failureData: unknown): boolean {
   return failureMessage(failureData).includes(EMAIL_NOT_VERIFIED_SENTINEL);
 }
 
-/** What the sign-in page shows for a failed Google redirect. */
+/**
+ * What the sign-in page shows for a failed Google redirect. The app has no way
+ * to verify an email again after signup, hence the support address.
+ */
 export function oauthFailureMessage(failureData: unknown): string {
   return isEmailNotVerified(failureData)
-    ? "Google sign-in was blocked because your email address isn't verified yet. Verify your email first, or sign in with your email and password."
+    ? `Google sign-in was blocked because your email address isn't verified yet. Sign in with your email and password instead. If you still can't sign in, contact ${siteConfig.supportEmail} for help to verify your email.`
     : 'Google sign-in failed. Please try again.';
 }

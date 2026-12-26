@@ -25,7 +25,7 @@ export function Signup() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
-  const { signup, confirmAccount, login } = useAuth();
+  const { signup, confirmAccount, login, clearAuthError } = useAuth();
   const navigate = useNavigate();
   const { remaining, canResend, restart } = useResendTimer(30);
 
@@ -147,6 +147,8 @@ export function Signup() {
             className="auth-btn auth-btn--soft"
             disabled={loading}
             onClick={() => {
+              setError('');
+              clearAuthError();
               signInWithRedirect({ provider: 'Google' }).catch((err) => {
                 setError(err instanceof Error ? err.message : 'Google sign-up failed');
               });
