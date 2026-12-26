@@ -513,6 +513,11 @@
     font-size: 13.5px;
   }
 
+  /* The badge sits in the 44px score column. */
+  .history-row .status-badge--failed {
+    padding-inline: 4px;
+  }
+
   /* Actions drop under the body across the full width: Start Interview on its
      own line, the other two sharing the next one. */
   .history-row__actions {

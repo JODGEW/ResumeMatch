@@ -1,0 +1,90 @@
+/* The ⓘ button and its details panel. InfoPopover.tsx sets the panel's `left`. */
+.info-popover {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.info-popover__button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+/* 44px touch area without moving the text around the button. */
+.info-popover__button::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+.info-popover__button:hover,
+.info-popover__button[aria-expanded='true'] {
+  color: var(--text-primary);
+}
+
+.info-popover__button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.info-popover__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  scroll-margin: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--text-secondary);
+}
+
+.info-popover__panel:focus {
+  outline: none;
+}
+
+.info-popover__panel p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.info-popover__panel p + p {
+  margin-top: 6px;
+}
+
+.info-popover__panel .info-popover__title {
+  margin-bottom: 6px;
+  font-weight: 590;
+  color: var(--text-primary);
+}
+
+.info-popover__panel ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.info-popover__panel li + li {
+  margin-top: 2px;
+}

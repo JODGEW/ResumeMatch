@@ -4,6 +4,7 @@ import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { useMicrophoneCheck } from '../hooks/useMicrophoneCheck';
 import { useMicrophoneLevel } from '../hooks/useMicrophoneLevel';
 import { LogoMark } from '../components/LogoMark';
+import { InfoPopover } from '../components/InfoPopover';
 import { Mascot, type MascotState } from '../components/Mascot';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { UnsavedAnswerNotice } from '../components/UnsavedAnswerNotice';
@@ -476,7 +477,7 @@ export function Interview() {
         if (cancelled) return;
         // Surface the backend body copy (e.g. the daily interview limit) instead
         // of axios's "Request failed with status code 429".
-        setError(extractApiErrorMessage(err, 'Failed to start interview'));
+        setError(extractApiErrorMessage(err, 'Could not start the interview. Please try again.'));
         setInterviewState('setup');
       } finally {
         startInFlightRef.current = false;
@@ -619,7 +620,7 @@ export function Interview() {
       setConversation(prev => [...prev, userTurn, aiTurn]);
       speakQuestion(nextQuestion);
     } catch (err) {
-      setError(extractApiErrorMessage(err, 'Failed to get next question'));
+      setError(extractApiErrorMessage(err, 'Could not get the next question. Please try again.'));
       setInterviewState('active');
     } finally {
       if (submitInFlightRef.current === submitPromise) {
@@ -951,7 +952,7 @@ export function Interview() {
             <p className="interview-setup__kicker">Mock Interview</p>
             <h1 className="interview-setup__title">{setupJobTitle}</h1>
             <p className="interview-setup__subtitle">
-              Practice a realistic interview tailored to this role, with live follow-up questions and instant feedback.
+              Practice for this role with live follow-up questions
             </p>
             <p className="interview-setup__meta">25 min session · Full transcript · Instant feedback</p>
           </div>
@@ -999,7 +1000,7 @@ export function Interview() {
                 </div>
                 <div className="interview-mic-check__body">
                   <strong>Microphone access needed</strong>
-                  <p>Click below to allow microphone access and see your input level.</p>
+                  <p>Allow access to see your input level</p>
                 </div>
                 <button
                   type="button"
@@ -1023,7 +1024,7 @@ export function Interview() {
                 <div className="interview-mic-check__spinner" />
                 <div className="interview-mic-check__body">
                   <strong>Detecting microphone...</strong>
-                  <p>Checking your current input device.</p>
+                  <p>Checking your current input device</p>
                 </div>
               </div>
             )}
@@ -1037,10 +1038,14 @@ export function Interview() {
                   </svg>
                 </div>
                 <div className="interview-mic-check__body">
-                  <strong>Bluetooth headphones detected ({microphoneCheck.defaultMicLabel})</strong>
-                  <p>
-                    Bluetooth microphones use a low-quality audio codec that can reduce transcription accuracy on technical terms. For best results, switch to your laptop&apos;s built-in microphone in your system sound settings, then recheck.
-                  </p>
+                  <strong>
+                    Bluetooth headphones detected ({microphoneCheck.defaultMicLabel})
+                    <InfoPopover title="Bluetooth microphones">
+                      <p>They use a low-quality audio codec, which can reduce transcription accuracy.</p>
+                      <p>To switch, choose your built-in microphone in your system sound settings.</p>
+                    </InfoPopover>
+                  </strong>
+                  <p>Technical terms may be transcribed wrong. Switch to your built-in microphone, then recheck.</p>
                 </div>
                 <MicLevelMeter bins={micLevel.bins} active={micLevel.status === 'active'} />
                 <button
@@ -1062,7 +1067,7 @@ export function Interview() {
                 </div>
                 <div className="interview-mic-check__body">
                   <strong>{microphoneCheck.defaultMicLabel ?? 'Microphone detected'}</strong>
-                  <p>{microphoneCheck.defaultMicKind === 'wired' ? 'Speak to test — bars should move when sound is detected.' : 'Speak to test — bars should move when sound is detected.'}</p>
+                  <p>Speak to test. The bars should move.</p>
                 </div>
                 <MicLevelMeter bins={micLevel.bins} active={micLevel.status === 'active'} />
                 <button
@@ -1111,10 +1116,13 @@ export function Interview() {
                   </svg>
                 </div>
                 <div className="interview-mic-check__body">
-                  <strong>Low-quality microphone input detected</strong>
-                  <p>
-                    Your mic appears to be running in a narrowband or Bluetooth (hands-free) mode, which lowers transcription accuracy. Your laptop&apos;s built-in microphone or wired earbuds will produce more accurate transcripts. You can still continue.
-                  </p>
+                  <strong>
+                    Low-quality microphone input detected
+                    <InfoPopover title="low-quality input">
+                      <p>Your microphone appears to be in a narrowband or Bluetooth (hands-free) mode.</p>
+                    </InfoPopover>
+                  </strong>
+                  <p>Transcripts may be less accurate. You can continue, or switch to a built-in or wired microphone.</p>
                 </div>
               </div>
             )}
@@ -1188,7 +1196,7 @@ export function Interview() {
             <div className="interview-head__eyebrow">
               Mock interview · {selectedType === 'technical' ? 'Technical' : 'Behavioral'}
             </div>
-            <h1 className="interview-head__role">{setupJobTitle}</h1>
+            <h1 className="interview-head__role" title={setupJobTitle}>{setupJobTitle}</h1>
           </div>
         </div>
 
@@ -1273,7 +1281,7 @@ export function Interview() {
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
                   <path d="M2 4h6a3 3 0 013 3v3M8.5 7.5L11 10l-2.5 2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                Follow-up — going deeper on your last answer
+                Follow-up on your last answer
               </span>
             )}
             {currentQuestionKind === 'clarification' && (
@@ -1282,7 +1290,7 @@ export function Interview() {
                   <path d="M7 1.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11z" stroke="currentColor" strokeWidth="1.3" />
                   <path d="M5.5 5.2a1.5 1.5 0 012.9.5c0 1-1.4 1.3-1.4 2.1M7 10.2h.01" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                The transcription couldn&apos;t make out your last answer — please say it again
+                We couldn&apos;t transcribe your last answer. Please say it again.
               </span>
             )}
             <p className="interview-question__text">{currentQuestion}</p>
@@ -1317,7 +1325,7 @@ export function Interview() {
       {recordingInterrupted && (
         <div className="interview-answer card animate-in interview-answer--recording interview-answer--interrupted">
           <span className="interview-answer__label">
-            Mic hold was interrupted — but you&apos;re still being recorded and nothing was lost. Keep talking, then tap Finish to submit your answer.
+            The mic hold was interrupted, but you&apos;re still being recorded and nothing was lost. Keep talking, then select Finish answer.
           </span>
           <button
             type="button"
@@ -1489,7 +1497,8 @@ export function Interview() {
               className="interview-notes__input"
               value={scratchpadNotes}
               onChange={(e) => setScratchpadNotes(e.target.value)}
-              placeholder="Jot notes while you think — bullet points, keywords, the STAR beat you want to hit."
+              aria-label="Scratch notes"
+              placeholder="Key points, metrics"
               rows={4}
             />
           </div>

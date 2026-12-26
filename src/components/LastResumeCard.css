@@ -40,9 +40,7 @@
   font-size: 13.5px;
   font-weight: 590;
   color: var(--pill-success-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .resume-pill__meta {

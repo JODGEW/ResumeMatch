@@ -96,7 +96,7 @@ export function ForgotPassword() {
     } catch (err) {
       setError(
         friendlyPasswordPolicyError(err)
-          ?? (err instanceof Error ? err.message : 'Password reset failed.')
+          ?? (err instanceof Error ? err.message : 'Password reset failed. Please try again.')
       );
     } finally {
       setLoading(false);
@@ -117,7 +117,7 @@ export function ForgotPassword() {
       switcher={<AuthBackLink to="/login" label="Back to sign in" />}
       subtitle={
         step === 'request' ? (
-          'Enter your email and we’ll send you a reset code.'
+          'Enter your email to get a reset code'
         ) : (
           <>
             Code sent to{' '}
@@ -172,7 +172,7 @@ export function ForgotPassword() {
           {resent && !error && (
             <div className="auth-banner auth-banner--success" role="status">
               <SuccessIcon />
-              <span>A new code has been sent to your email.</span>
+              <span>A new code has been sent to your email</span>
             </div>
           )}
 
@@ -201,7 +201,6 @@ export function ForgotPassword() {
                 className="auth-input"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Create a strong password"
                 required
                 autoComplete="new-password"
               />
@@ -227,7 +226,6 @@ export function ForgotPassword() {
                 className={`auth-input${confirmPassword.length > 0 && confirmPassword !== newPassword ? ' is-error' : ''}`}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your password"
                 required
                 autoComplete="new-password"
               />

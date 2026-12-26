@@ -215,7 +215,7 @@ export function InterviewHistory() {
       } catch {
         // Only surface an error for the initial load; a transient poll failure
         // shouldn't replace an already-rendered list with an error message.
-        if (!cancelled && isInitial) setError('Failed to load interview sessions');
+        if (!cancelled && isInitial) setError('Could not load your interview sessions. Refresh the page to try again.');
       } finally {
         if (!cancelled && isInitial) setLoading(false);
       }
@@ -284,10 +284,10 @@ export function InterviewHistory() {
           <div className="ih-empty__mascot" aria-hidden="true">
             <Mascot state="idle" size={96} />
           </div>
-          <p className="ih-empty__title">No interview sessions yet.</p>
-          <p className="ih-empty__body">Start your first mock interview from a job analysis.</p>
+          <p className="ih-empty__title">No interview sessions yet</p>
+          <p className="ih-empty__body">Start your first mock interview from an analysis</p>
           <Link to="/history" className="ih-empty__cta">
-            Choose an Analysis
+            Choose an analysis
           </Link>
         </div>
       ) : !loading && (

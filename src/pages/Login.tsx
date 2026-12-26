@@ -49,7 +49,7 @@ export function Login() {
       await login(submittedEmail, submittedPassword);
       navigate('/upload');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(err instanceof Error ? err.message : 'Could not sign in. Please try again.');
       setShowGoogleHint(isCredentialSignInFailure(err));
     } finally {
       setLoading(false);
@@ -64,7 +64,7 @@ export function Login() {
       await login(DEMO_EMAIL, DEMO_PASSWORD);
       navigate('/upload');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo login failed');
+      setError(err instanceof Error ? err.message : 'Could not open the demo. Please try again.');
     } finally {
       setDemoLoading(false);
     }
@@ -80,7 +80,7 @@ export function Login() {
         setShowGoogleHint(false);
         clearAuthError();
         signInWithRedirect({ provider: 'Google' }).catch((err) => {
-          setError(err instanceof Error ? err.message : 'Google sign-in failed');
+          setError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
         });
       }}
     >
@@ -92,7 +92,7 @@ export function Login() {
   return (
     <AuthLayout
       title="Welcome back"
-      subtitle="Sign in to keep matching and practicing."
+      subtitle="Sign in to keep matching and practicing"
       switcher={<AuthSwitch prompt="New here?" to="/signup" label="Create account" disabled={busy} />}
       belowCard={
         <button type="button" className="auth-demo" disabled={busy} onClick={handleDemo}>
@@ -103,8 +103,8 @@ export function Login() {
           ) : (
             <span>
               <strong>Just looking?</strong>{' '}
-              <span className="auth-demo__long">Open the demo workspace — shared, read-only, no account.</span>
-              <span className="auth-demo__short">Open the demo — shared, read-only, no account.</span>
+              <span className="auth-demo__long">Open the demo workspace: shared, read-only, no account</span>
+              <span className="auth-demo__short">Open the demo: shared, read-only, no account</span>
             </span>
           )}
           <ArrowRightIcon />
@@ -127,8 +127,8 @@ export function Login() {
             {error || authError}
             {showGoogleHint && (
               <div className="auth-banner-hint">
-                If you signed up with Google, your account has no password here — use
-                &ldquo;Continue with Google&rdquo; below instead.
+                Signed up with Google? Your account has no password here, so use
+                &ldquo;Continue with Google&rdquo; below.
               </div>
             )}
           </div>
@@ -179,7 +179,6 @@ export function Login() {
               className="auth-input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={resetSuccess ? 'Enter your new password' : 'Enter your password'}
               required
               autoComplete="current-password"
               autoFocus={Boolean(prefilledEmail)}

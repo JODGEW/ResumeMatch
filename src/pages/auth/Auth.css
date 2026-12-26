@@ -140,7 +140,7 @@
 .auth-box__sub {
   margin: 0;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -205,7 +205,7 @@
 .auth-progress__label {
   margin-left: 4px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary);
 }
@@ -427,7 +427,7 @@
   border-radius: 9999px;
   border: 1px solid var(--border-solid);
   background: var(--surface-card);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 510;
   line-height: 1.4;
   color: var(--text-muted);
@@ -622,7 +622,7 @@
 .auth-consent {
   margin: 0;
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--text-tertiary);
   text-align: center;
 }

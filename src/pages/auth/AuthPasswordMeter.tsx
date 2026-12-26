@@ -73,7 +73,7 @@ export function AuthPasswordMeter({ password }: { password: string }) {
           <span />
           <span />
         </div>
-        <span className="auth-strength__label">{strength ?? '—'}</span>
+        <span className="auth-strength__label">{strength}</span>
       </div>
     </div>
   );

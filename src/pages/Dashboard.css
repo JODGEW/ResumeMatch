@@ -95,7 +95,7 @@
 .dash-table__th:nth-child(5) { width: 8.5rem; }
 
 .dash-table__th {
-  font-size: 0.71875rem;
+  font-size: 0.75rem;
   font-weight: 590;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -137,6 +137,7 @@
 
 .dash-table__status {
   margin-left: 0.5rem;
+  white-space: nowrap;
   font-size: 0.75rem;
   font-weight: 590;
   color: var(--text-muted);

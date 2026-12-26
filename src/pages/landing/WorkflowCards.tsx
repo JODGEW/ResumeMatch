@@ -119,7 +119,7 @@ export function InterviewCard() {
         <div className="landing-session__jd">
           <span className="landing-session__jd-label">Job Description</span>
           <span className="landing-session__jd-hint">
-            View full posting
+            View full text
             <svg width="9" height="9" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
             </svg>
@@ -147,7 +147,10 @@ export function InterviewCard() {
             </svg>
             AI-generated
           </span>
-          <span className="landing-session__ai-link">Show details</span>
+          <svg className="landing-session__info" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.3" />
+            <path d="M8 7.2v3.4M8 5.2v.01" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>
         </div>
         {/* Mirrors .ir-overall: ring with score and rating inside, summary beside
             it, and the costliest row under a hairline. STAR Framework Usage is

@@ -550,7 +550,7 @@ export function Results({ sample = false }: { sample?: boolean }) {
           <div className="results-sample-banner__text">
             <span className="results-sample-banner__badge">Sample report</span>
             <span className="results-sample-banner__note">
-              This is an example analysis. Run your own resume against any job — free, no card.
+              This is an example analysis. Run your own for free, no card needed.
             </span>
           </div>
           <div className="results-sample-banner__actions">
@@ -590,7 +590,7 @@ export function Results({ sample = false }: { sample?: boolean }) {
                 className="btn btn-primary btn-create-action results-header__primary"
                 onClick={() => setSignupPrompt({
                   title: 'Run Your Own Analysis',
-                  body: 'Create a free account to match your resume against any job description — free, no card.',
+                  body: 'Create a free account to match your resume against any job description. No card needed.',
                 })}
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -683,7 +683,7 @@ export function Results({ sample = false }: { sample?: boolean }) {
               <path d="M4.5 3l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             <span className="results-jd__label">Job Description</span>
-            <span className="results-jd__hint">{jdOpen ? 'Hide' : 'View full posting'}</span>
+            <span className="results-jd__hint">{jdOpen ? 'Hide' : 'View full text'}</span>
           </button>
           {jdOpen && (
             <div className="results-jd__content">
@@ -820,7 +820,7 @@ export function Results({ sample = false }: { sample?: boolean }) {
                   sentence names the priorities and suggestions sections. */}
               {((analysis.topMissing?.length ?? 0) > 0 || (analysis.suggestions?.length ?? 0) > 0) && (
                 <p className="results-keyword-note">
-                  These are real gaps, not phrasing differences — see the priorities and
+                  These are real gaps, not phrasing differences. See the priorities and
                   suggestions below to close them.
                 </p>
               )}
@@ -835,7 +835,7 @@ export function Results({ sample = false }: { sample?: boolean }) {
         <div id="top-priority" className="results-section results-anchor animate-in stagger-3">
           <h2>Top Priority Keywords</h2>
           <p className="text-secondary results-section__intro">
-            High-impact keywords missing from your resume, ranked by importance
+            Missing keywords ranked by importance
           </p>
 
           <div className="results-priority-list">
@@ -923,10 +923,9 @@ export function Results({ sample = false }: { sample?: boolean }) {
                 </svg>
               </span>
               <div className="results-no-rewrites__copy">
-                <p className="results-no-rewrites__title">No safe rewrites for this posting</p>
+                <p className="results-no-rewrites__title">No safe edits for this job description</p>
                 <p className="results-no-rewrites__body">
-                  Nothing in your resume backs up the missing keywords, so there&apos;s no honest
-                  wording change to make. These are real gaps, not phrasing differences — we
+                  The missing keywords are real gaps: nothing in your resume backs them up. We
                   won&apos;t add tools or skills you haven&apos;t used.
                 </p>
                 {analysis.suggestions && analysis.suggestions.length > 0 && (
@@ -958,8 +957,8 @@ export function Results({ sample = false }: { sample?: boolean }) {
                     We only change wording your resume already backs up.
                   </div>
                   <p className="results-diff-callout__body">
-                    Anything still missing is a real gap — see the suggestions above. Review the
-                    highlighted changes below before downloading.
+                    Anything still missing is a real gap, covered in the suggestions above. Review
+                    the highlighted changes below before downloading.
                   </p>
                 </div>
               </div>

@@ -82,6 +82,8 @@
 .upload-panel {
   display: flex;
   flex-direction: column;
+  /* Lets a long file name wrap instead of widening the grid column. */
+  min-width: 0;
   border: 1px solid var(--border-standard);
   border-radius: 8px;
   padding: 24px;
@@ -212,7 +214,9 @@
 }
 
 .upload-replacing__name {
+  min-width: 0;
   font-family: var(--font-mono);
+  overflow-wrap: anywhere;
   color: var(--text-secondary);
 }
 
@@ -240,7 +244,7 @@
 }
 
 .upload-scored__label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 590;
   letter-spacing: 0.6px;
   text-transform: uppercase;

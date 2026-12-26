@@ -210,7 +210,7 @@ test('a failed submit shows the answer with a copy button until a new answer is 
   await expect(notice).toHaveCount(0)
   await page.keyboard.up('Space')
 
-  await expect(page.getByRole('alert')).toHaveText('Failed to get next question')
+  await expect(page.getByRole('alert')).toHaveText('Could not get the next question. Please try again.')
   await expect(notice).toContainText(LAST_ANSWER)
   await notice.getByRole('button', { name: 'Copy answer' }).click()
   await expect(notice.getByRole('button', { name: 'Copied' })).toBeVisible()

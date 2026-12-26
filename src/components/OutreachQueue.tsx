@@ -5,6 +5,7 @@ import { getFollowUpDue, splitReason, isOutreachNotNeeded, outreachText, STAGE_C
 import { findContact } from '../api/outreach';
 import { safeHttpUrl } from '../utils/safeUrl';
 import type { FoundContact, LookupMethod } from '../api/outreach';
+import { InfoPopover } from './InfoPopover';
 import './OutreachQueue.css';
 
 type LookupState = 'idle' | 'loading' | 'not_found' | 'error';
@@ -32,14 +33,18 @@ const warnIcon = (
   </svg>
 );
 
-// Plain-language membership rules, shown as gray text under the count line.
-// Status names match the UI labels.
-// Keep in sync with the queue memo below and the empty-state copy.
-const QUEUE_RULES =
-  'Shows open applications with an outreach score of 60 or higher, highest first. '
-  + 'Not shown: applications marked Rejected or Offer, outreach already marked '
-  + 'Replied, No Response, or Skipped, and applications that reached Screening or '
-  + 'Interviewing before any outreach — those no longer need it.';
+// Plain-language membership rules, shown under the count line and in the empty
+// state. Status names match the UI labels. Keep in sync with the queue memo below.
+const queueRules = (
+  <InfoPopover title="this list">
+    <p>Highest outreach score first. Not shown:</p>
+    <ul>
+      <li>Applications marked Rejected or Offer</li>
+      <li>Outreach marked Replied, No Response or Skipped</li>
+      <li>Applications that reached Screening or Interviewing before any outreach</li>
+    </ul>
+  </InfoPopover>
+);
 
 interface OutreachQueueProps {
   applications: Application[];
@@ -192,17 +197,15 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
       <div className="outreach-queue__empty">
         <h3>No matches</h3>
         <p className="text-secondary">
-          No queued applications match your search.
+          No queued applications match your search
         </p>
       </div>
     ) : (
       <div className="outreach-queue__empty">
         <h3>Nothing to reach out to yet</h3>
-        <p className="text-secondary">
-          Open applications the outreach score rates 60 or higher appear here, ranked by
-          score. Closed-out applications, finished outreach, and anything that reached
-          screening on its own don&apos;t show up.
-        </p>
+        <div className="outreach-queue__empty-rules text-secondary">
+          Open applications with an outreach score of 60 or higher appear here {queueRules}
+        </div>
       </div>
     );
   }
@@ -212,7 +215,9 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
       <p className="outreach-queue__count">
         {queue.length} worth reaching out to, highest score first
       </p>
-      <p className="outreach-queue__rules">{QUEUE_RULES}</p>
+      <div className="outreach-queue__rules">
+        Open applications with an outreach score of 60+ {queueRules}
+      </div>
 
       <ol className="outreach-queue__list">
         {queue.map(({ app, scoring }, rank) => {
@@ -245,7 +250,8 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
               <input
                 type="text"
                 className="outreach-queue__domain-input"
-                placeholder="Company domain, e.g. company.com"
+                aria-label="Company domain"
+                placeholder="company.com"
                 value={domainInput}
                 disabled={retry === 'loading'}
                 onChange={e => setDomainInputs(prev => ({ ...prev, [app.id]: e.target.value }))}
@@ -263,7 +269,7 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
               )}
               {retry === 'error' && (
                 <span className="outreach-queue__contact-msg">
-                  Lookup unavailable, try again later
+                  Lookup is unavailable. Please try again later.
                 </span>
               )}
             </div>
@@ -358,13 +364,13 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
                       )}
                       {verifyState === 'accept_all' && (
                         <span className="outreach-queue__contact-msg">
-                          This company's mail server accepts all addresses, so individual emails cannot be verified
+                          This company's mail server accepts all addresses, so this email can't be verified
                         </span>
                       )}
                       {pendingContact.lookupMethod === 'company' && (
                         <span className="outreach-queue__contact-warn">
                           {warnIcon}
-                          Matched by company name, which is fuzzy and may have found a different company with a similar name. If this looks wrong and you know the real domain, try it below.
+                          Matched by company name, so this may be a different company. If it looks wrong, try the company domain below.
                         </span>
                       )}
                       <div className="outreach-queue__contact-review-actions">
@@ -405,13 +411,13 @@ export function OutreachQueue({ applications, isSearching, isReadOnly, updateApp
                         {lookup === 'not_found' && (
                           <span className="outreach-queue__contact-msg">
                             {notFoundMethod === 'company'
-                              ? 'No contact found by company name, which is fuzzy and may have searched a different company with a similar name. If you know the real domain, try it below.'
+                              ? 'No contact found. The company name may have matched a different company, so try the company domain below.'
                               : 'No contact found'}
                           </span>
                         )}
                         {lookup === 'error' && (
                           <span className="outreach-queue__contact-msg">
-                            Lookup unavailable, try again later
+                            Lookup is unavailable. Please try again later.
                           </span>
                         )}
                       </div>
