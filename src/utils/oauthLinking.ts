@@ -7,17 +7,35 @@
 // signs into the freshly linked account.
 export const LINK_RETRY_SENTINEL = 'LINKED_RETRY';
 
+// Raised by the same trigger when the Google or the existing account's email is
+// unverified. A retry fails the same way until the email is verified.
+export const EMAIL_NOT_VERIFIED_SENTINEL = 'EMAIL_NOT_VERIFIED';
+
+function failureMessage(failureData: unknown): string {
+  const err =
+    failureData && typeof failureData === 'object' && 'error' in failureData
+      ? (failureData as { error: unknown }).error
+      : failureData;
+  return err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+}
+
 /**
  * True when a `signInWithRedirect_failure` Hub payload's data carries the
  * linking sentinel. Accepts the raw Hub `payload.data` (which wraps the
  * error as `{ error }`), a bare Error, or a string.
  */
 export function isAccountLinkRetry(failureData: unknown): boolean {
-  const err =
-    failureData && typeof failureData === 'object' && 'error' in failureData
-      ? (failureData as { error: unknown }).error
-      : failureData;
-  const message =
-    err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  return message.includes(LINK_RETRY_SENTINEL);
+  return failureMessage(failureData).includes(LINK_RETRY_SENTINEL);
+}
+
+/** Same payload shapes as isAccountLinkRetry. */
+export function isEmailNotVerified(failureData: unknown): boolean {
+  return failureMessage(failureData).includes(EMAIL_NOT_VERIFIED_SENTINEL);
+}
+
+/** What the sign-in page shows for a failed Google redirect. */
+export function oauthFailureMessage(failureData: unknown): string {
+  return isEmailNotVerified(failureData)
+    ? "Google sign-in was blocked because your email address isn't verified yet. Verify your email first, or sign in with your email and password."
+    : 'Google sign-in failed. Please try again.';
 }

@@ -468,7 +468,7 @@ function ApplicationModal({
     + (form.followUpDate && getFollowUpDue(form) ? ` · follow-up due ${formatDate(form.followUpDate)}` : '');
 
   const responseSummary = form.response && hasResponseData(form.response)
-    ? RESPONSE_TYPE_LABELS[form.response.type] + (form.response.date ? ` · ${formatDate(form.response.date)}` : '')
+    ? [RESPONSE_TYPE_LABELS[form.response.type], form.response.date && formatDate(form.response.date)].filter(Boolean).join(' · ') || 'optional'
     : 'optional';
 
   const skillCount = form.skillMatch.matchedSkills.length + form.skillMatch.missingSkills.length;
@@ -524,8 +524,9 @@ function ApplicationModal({
       matchPercentage: Number.isFinite(mp) ? Math.min(100, Math.max(0, mp)) : 0,
     };
 
-    // Clear empty contact/response
-    if (data.contact && !data.contact.name && !data.contact.email) data.contact = undefined;
+    // Clear empty contact/response. A missing key leaves the stored contact alone, so
+    // removing one takes an explicit null. updateApplication ignores response: null.
+    if (!data.contact?.name && !data.contact?.email) data.contact = isEdit && initial.contact ? null : undefined;
     if (data.response && !data.response.date && !data.response.type && !data.response.notes && !data.response.nextStep) data.response = undefined;
 
     // Auto-calc match percentage if skills provided and percentage is 0

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useDropzone, type FileRejection } from 'react-dropzone';
+import { MAX_RESUME_PAGES } from '../utils/textLimits';
 import { Mascot } from './Mascot';
 import './FileDropzone.css';
 
@@ -78,7 +79,7 @@ export function FileDropzone({ onFileSelect, showMascot = false }: Props) {
           {isDragActive ? 'Drop your resume here' : 'Drag & drop your resume PDF'}
         </span>
         <span className="dropzone__hint">or click to browse files</span>
-        <span className="dropzone__hint">PDF only, up to {MAX_SIZE / 1024 / 1024} MB</span>
+        <span className="dropzone__hint">PDF only, up to {MAX_SIZE / 1024 / 1024} MB and {MAX_RESUME_PAGES} pages</span>
       </div>
 
       {error && <p className="dropzone__error">{error}</p>}

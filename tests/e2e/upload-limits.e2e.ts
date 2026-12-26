@@ -63,3 +63,11 @@ test('an empty file is refused when it is picked, with the reason', async ({ con
   await expect(page.getByText('qa-one-byte.pdf')).toBeVisible()
   await expect(page.locator('.dropzone__error')).toHaveCount(0)
 })
+
+test('the file picker and the support page state the page limit', async ({ context, page }) => {
+  await openUpload(context, page, null)
+  await expect(page.locator('.dropzone__hint').last()).toHaveText('PDF only, up to 5 MB and 5 pages')
+  await page.goto('/support')
+  await expect(page.locator('.support-qa__item').filter({ hasText: 'Which file types can I upload?' }))
+    .toContainText('PDF resumes, up to 5 MB and 5 pages.')
+})

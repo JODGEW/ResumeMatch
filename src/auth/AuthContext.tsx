@@ -19,8 +19,9 @@ import {
   fetchAuthSession,
 } from 'aws-amplify/auth';
 import { Hub } from 'aws-amplify/utils';
+import { useNavigate } from 'react-router-dom';
 import { clearUserScopedStorage } from '../utils/appStorage';
-import { isAccountLinkRetry } from '../utils/oauthLinking';
+import { isAccountLinkRetry, isEmailNotVerified, oauthFailureMessage } from '../utils/oauthLinking';
 
 interface User {
   email: string;
@@ -63,6 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authCheckId = useRef(0);
   const hostedUiLogoutInProgress = useRef(false);
   const hostedUiLogoutTimeoutRef = useRef<number | null>(null);
+
+  // Through a ref: navigate changes on every route change, and as an effect
+  // dependency it would re-run the auth check each time.
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
@@ -140,7 +147,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     sessionStorage.removeItem(OAUTH_LINK_RETRY_KEY);
     console.error('OAuth sign-in failed:', failureData);
-    setAuthError('Google sign-in failed. Please try again.');
+    setAuthError(oauthFailureMessage(failureData));
+    // Cognito redirects to `/`, but only the sign-in page shows authError.
+    if (isEmailNotVerified(failureData)) navigateRef.current('/login', { replace: true });
     setIsLoading(false);
     setLoadingMessage(null);
     return false;
