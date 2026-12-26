@@ -137,6 +137,7 @@ export function InterviewHistory() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [questionCounts, setQuestionCounts] = useState<Record<string, number>>({});
   const [interviewScores, setInterviewScores] = useState<Record<string, InterviewScore>>({});
+  const [averageScore, setAverageScore] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -151,12 +152,14 @@ export function InterviewHistory() {
           SAMPLE_INTERVIEW_SESSION.conversation.filter(isInterviewQuestionTurn).length,
       });
       if (SAMPLE_INTERVIEW_SESSION.assessment) {
-        setInterviewScores({
+        const sampleScores = {
           [SAMPLE_INTERVIEW_SUMMARY.sessionId]: {
             score: SAMPLE_INTERVIEW_SESSION.assessment.overallScore,
             rating: SAMPLE_INTERVIEW_SESSION.assessment.overallRating,
           },
-        });
+        };
+        setInterviewScores(sampleScores);
+        setAverageScore(getAverageScore([SAMPLE_INTERVIEW_SUMMARY], sampleScores));
       }
       setLoading(false);
       return;
@@ -170,54 +173,67 @@ export function InterviewHistory() {
     // "Completed" on its own instead of requiring a manual page refresh.
     const POLL_INTERVAL_MS = 3000;
     const MAX_POLLS = 40;
-    // Question counts don't change once fetched, so accumulate them across polls and
-    // only fetch the per-session detail for sessions we haven't counted yet. The
-    // same detail call also carries the assessment score, kept the same way.
-    const counts: Record<string, number> = {};
+    const MAX_DETAIL_REQUESTS = 5;
+    // Details don't change once fetched, so each poll only asks for the sessions
+    // still missing: new ones, and those whose request failed.
+    const fetched = new Set<string>();
     const scores: Record<string, InterviewScore> = {};
 
-    async function loadSessions(isInitial: boolean) {
+    async function loadDetail(session: SessionSummary) {
+      const { sessionId } = session;
+      // The list's own count stands in when the detail can't be loaded.
+      let count = session.questionCount;
       try {
-        const summaries = await listSessions();
-
-        const uncounted = summaries.filter((session) => counts[session.sessionId] === undefined);
-        const countResults = await Promise.allSettled(
-          uncounted.map(async (session) => {
-            const detail = await getSession(session.sessionId);
-            return [
-              session.sessionId,
-              detail.conversation.filter(isInterviewQuestionTurn).length,
-              detail.assessment,
-            ] as const;
-          })
-        );
-
-        if (cancelled) return;
-
-        countResults.forEach((result) => {
-          if (result.status === 'fulfilled') {
-            const [sessionId, count, assessment] = result.value;
-            counts[sessionId] = count;
-            if (assessment && Number.isFinite(assessment.overallScore)) {
-              scores[sessionId] = { score: assessment.overallScore, rating: assessment.overallRating };
-            }
-          }
-        });
-
-        setSessions(summaries);
-        setQuestionCounts({ ...counts });
-        setInterviewScores({ ...scores });
-
-        if (summaries.some((session) => session.status === 'active') && polls < MAX_POLLS) {
-          polls += 1;
-          pollTimer = setTimeout(() => loadSessions(false), POLL_INTERVAL_MS);
+        const detail = await getSession(sessionId);
+        count = detail.conversation.filter(isInterviewQuestionTurn).length;
+        fetched.add(sessionId);
+        const { assessment } = detail;
+        if (assessment && Number.isFinite(assessment.overallScore)) {
+          scores[sessionId] = { score: assessment.overallScore, rating: assessment.overallRating };
         }
+      } catch {
+        // Only this session goes without a score.
+      }
+      if (cancelled) return;
+      setQuestionCounts((prev) => ({ ...prev, [sessionId]: count }));
+      setInterviewScores({ ...scores });
+    }
+
+    async function loadSessions(isInitial: boolean) {
+      let summaries: SessionSummary[];
+      try {
+        summaries = await listSessions();
       } catch {
         // Only surface an error for the initial load; a transient poll failure
         // shouldn't replace an already-rendered list with an error message.
-        if (!cancelled && isInitial) setError('Could not load your interview sessions. Refresh the page to try again.');
-      } finally {
-        if (!cancelled && isInitial) setLoading(false);
+        if (!cancelled && isInitial) {
+          setError('Could not load your interview sessions. Refresh the page to try again.');
+          setLoading(false);
+        }
+        return;
+      }
+      if (cancelled) return;
+      setSessions(summaries);
+      setLoading(false);
+
+      const waiting = summaries.filter((session) => !fetched.has(session.sessionId));
+      async function drainWaiting() {
+        while (!cancelled) {
+          const session = waiting.shift();
+          if (!session) return;
+          await loadDetail(session);
+        }
+      }
+      await Promise.all(Array.from({ length: MAX_DETAIL_REQUESTS }, drainWaiting));
+      if (cancelled) return;
+
+      // Set once per round, so the number never moves while details come in.
+      setAverageScore(getAverageScore(summaries, scores));
+
+      // The next round starts only now, so detail requests never overlap.
+      if (summaries.some((session) => session.status === 'active') && polls < MAX_POLLS) {
+        polls += 1;
+        pollTimer = setTimeout(() => loadSessions(false), POLL_INTERVAL_MS);
       }
     }
 
@@ -227,8 +243,6 @@ export function InterviewHistory() {
       if (pollTimer) clearTimeout(pollTimer);
     };
   }, [isDemo]);
-
-  const averageScore = getAverageScore(sessions, interviewScores);
 
   return (
     <div className="page-container ih-page">
@@ -302,7 +316,7 @@ export function InterviewHistory() {
                 {groupSessions.map((session) => {
                   const matchValue = parseMatchScore(session.matchScore);
                   const { role, company } = getSessionLabels(session);
-                  const questionCount = questionCounts[session.sessionId] ?? session.questionCount;
+                  const questionCount = questionCounts[session.sessionId];
                   const interviewScore = interviewScores[session.sessionId];
                   const color = interviewScore ? scoreColor(interviewScore.score) : undefined;
                   const duration = formatDuration(session.totalDuration);

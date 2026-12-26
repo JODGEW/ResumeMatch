@@ -968,3 +968,215 @@ test('the worth-outreach hints are the same before and after a reload', async ({
   await expect(hint).toHaveText('Worth outreach')
   await expect(nudge).toHaveText('Worth outreach. Start now.')
 })
+
+// ── Empty states, success messages and saving a found contact ──
+
+const VIEWS = ['list', 'board', 'outreach'] as const
+const EMPTY_STATES = '.tracker-empty, .outreach-queue__empty'
+
+/** Opens Tracker in a view without waiting for records, which may be pending, missing or refused. */
+async function openView(context: BrowserContext, page: Page, view: typeof VIEWS[number], apps = FIXTURE): Promise<void> {
+  await installTrackerRoutes(context, apps)
+  await page.addInitScript(v => localStorage.setItem('tracker_view', v), view)
+}
+
+async function gotoTracker(page: Page): Promise<void> {
+  await page.goto('/tracker')
+  await expect(page.getByRole('heading', { name: 'Outreach Tracker' })).toBeVisible()
+}
+
+for (const view of VIEWS) {
+  test(`${view}: no empty state while loading; "No applications yet" once an empty list has loaded`, async ({ context, page }) => {
+    await openView(context, page, view, [])
+    const list = held()
+    await scriptRoute(context, 'GET', list.reply)
+    await gotoTracker(page)
+    await expect(page.getByText('Loading applications...')).toBeVisible()
+    await expect(page.locator(EMPTY_STATES)).toHaveCount(0)
+    await page.getByLabel(/^Search applications/).fill('anything')
+    await expect(page.locator(EMPTY_STATES)).toHaveCount(0)
+    await page.getByLabel(/^Search applications/).fill('')
+
+    list.release({ status: 200, body: { applications: [], count: 0 } })
+    await expect(page.getByRole('heading', { name: 'No applications yet' })).toBeVisible()
+    await expect(page.locator(EMPTY_STATES)).toHaveCount(1)
+    await expect(page.getByText('Loading applications...')).toHaveCount(0)
+  })
+
+  test(`${view}: a failed load shows only its error`, async ({ context, page }) => {
+    await openView(context, page, view)
+    await scriptRoute(context, 'GET', { status: 500, body: {} })
+    await gotoTracker(page)
+    await expect(page.getByRole('alert')).toHaveText("Couldn't load your applications. Refresh the page to try again.")
+    await expect(page.locator(EMPTY_STATES)).toHaveCount(0)
+    await page.getByLabel(/^Search applications/).fill('anything')
+    await expect(page.locator(EMPTY_STATES)).toHaveCount(0)
+  })
+
+  test(`${view}: a search without results says so and suggests another search`, async ({ context, page }) => {
+    await openView(context, page, view)
+    await gotoTracker(page)
+    await expect(page.getByText(FIXTURE[2].companyName, { exact: true })).toBeVisible()
+    await page.getByLabel(/^Search applications/).fill('zzz no such company')
+    const empty = page.locator(EMPTY_STATES)
+    await expect(empty.getByRole('heading')).toHaveText(view === 'outreach' ? 'No matches' : 'No matching applications')
+    await expect(empty).toContainText('Try a different search')
+    await expect(page.getByText('No applications yet')).toHaveCount(0)
+    await page.getByLabel(/^Search applications/).fill('')
+    await expect(page.getByText(FIXTURE[2].companyName, { exact: true })).toBeVisible()
+  })
+}
+
+for (const view of ['list', 'board'] as const) {
+  test(`${view}: a filter without results keeps its text, with and without a matching search`, async ({ context, page }) => {
+    const app = FIXTURE.find(a => a.applicationStatus !== 'rejected')!
+    await openView(context, page, view, [app])
+    await gotoTracker(page)
+    await page.getByRole('button', { name: /^Rejected/ }).click()
+    const empty = page.locator(EMPTY_STATES)
+    await expect(empty).toHaveText(/^No matching applications\s*Try a different filter$/)
+    // The search finds the record; the filter is what hides it.
+    await page.getByLabel(/^Search applications/).fill(app.companyName)
+    await expect(empty).toHaveText(/^No matching applications\s*Try a different filter$/)
+  })
+}
+
+test('outreach: records that do not qualify keep the queue explanation', async ({ context, page }) => {
+  await openView(context, page, 'outreach', [FIXTURE.find(a => a.applicationStatus === 'rejected')!])
+  await gotoTracker(page)
+  await expect(page.getByRole('heading', { name: 'Nothing to reach out to yet' })).toBeVisible()
+})
+
+/** Records every toast and card flash: a flash lasts 600 ms, too short to poll for. */
+async function recordFeedback(page: Page): Promise<() => Promise<{ toasts: string[]; flashes: number }>> {
+  await page.evaluate(() => {
+    const seen = { toasts: [] as string[], flashes: 0 }
+    Object.assign(window, { qaFeedback: seen })
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && node.matches('.tracker-toast')) seen.toasts.push(node.textContent?.trim() ?? '')
+        }
+        if (record.type === 'attributes' && (record.target as Element).matches('.tracker-card--flash')) seen.flashes++
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+  })
+  return () => page.evaluate(() => (window as unknown as { qaFeedback: { toasts: string[]; flashes: number } }).qaFeedback)
+}
+
+const APPLIED = FIXTURE.find(a => a.applicationStatus === 'applied')!
+const REJECTED = FIXTURE.find(a => a.applicationStatus === 'rejected')!
+const card = (page: Page, company: string) => page.locator('.kanban__card').filter({ hasText: company })
+const column = (page: Page, label: string) => page.locator('.kanban__column').filter({ has: page.getByText(label, { exact: true }).and(page.locator('.kanban__column-title')) })
+
+interface StageChange {
+  name: string
+  view: 'list' | 'board'
+  app: Application
+  act: (page: Page) => Promise<void>
+  to: string
+  toast: string
+}
+const inMenu = (company: string, item: string) => async (page: Page) => {
+  await row(page, company).getByRole('button', { name: 'More actions' }).or(row(page, company).getByTitle('More actions')).first().click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+const STAGE_CHANGES: StageChange[] = [
+  { name: 'board select at 390px', view: 'board', app: APPLIED, to: 'Screening', toast: 'Moved to Screening',
+    act: async page => {
+      // The select replaces dragging on phones.
+      await page.setViewportSize({ width: 390, height: 844 })
+      await card(page, APPLIED.companyName).getByLabel('Application status').selectOption('screening')
+    } },
+  { name: 'board drag', view: 'board', app: APPLIED, to: 'Screening', toast: 'Moved to Screening',
+    act: page => card(page, APPLIED.companyName).dragTo(column(page, 'Screening')) },
+  { name: 'list quick action', view: 'list', app: FIXTURE[0], to: 'Offer', toast: `${FIXTURE[0].companyName}: Offer`,
+    act: page => row(page, FIXTURE[0].companyName).getByRole('button', { name: 'Offer', exact: true }).click() },
+  { name: 'mark as rejected', view: 'list', app: APPLIED, to: 'Rejected', toast: `${APPLIED.companyName}: Marked as rejected`,
+    act: inMenu(APPLIED.companyName, 'Mark as rejected') },
+  { name: 'reopen', view: 'list', app: REJECTED, to: 'Applied', toast: `${REJECTED.companyName}: Reopened`,
+    act: inMenu(REJECTED.companyName, 'Reopen application') },
+]
+
+for (const change of STAGE_CHANGES) {
+  for (const status of [200, 500]) {
+    test(`${change.name}: ${status === 200 ? 'success is announced only after the save' : 'a failed save shows only the error and restores the stage'}`, async ({ context, page }) => {
+      await openView(context, page, change.view)
+      await gotoTracker(page)
+      const save = held()
+      const puts = await scriptRoute(context, 'PUT', save.reply)
+      const feedback = await recordFeedback(page)
+      const expectStage = (label: string) => change.view === 'board'
+        ? expect(column(page, label).getByText(change.app.companyName, { exact: true })).toBeVisible()
+        : expect(row(page, change.app.companyName).locator('.tracker-card__stage')).toHaveText(label)
+
+      await expectStage(STAGE_LABELS[change.app.applicationStatus])
+      await change.act(page)
+      // The change shows at once, without a success message.
+      await expectStage(change.to)
+      await expect.poll(() => puts.calls).toBe(1)
+      await page.waitForTimeout(300)
+      expect(await feedback()).toEqual({ toasts: [], flashes: 0 })
+
+      save.release(status === 200 ? { status, body: { application: toApi(change.app) } } : { status, body: {} })
+      if (status === 200) {
+        await expect.poll(async () => (await feedback()).toasts).toEqual([change.toast])
+        // Board cards have no flash style.
+        if (change.view === 'list') await expect.poll(async () => (await feedback()).flashes).toBeGreaterThan(0)
+        await expectStage(change.to)
+        await expect(page.getByRole('alert')).toHaveCount(0)
+      } else {
+        await expect(page.getByRole('alert')).toHaveText("Couldn't save the change. Check your connection and try again.")
+        await expectStage(STAGE_LABELS[change.app.applicationStatus])
+        await page.waitForTimeout(300)
+        expect(await feedback()).toEqual({ toasts: [], flashes: 0 })
+      }
+    })
+  }
+}
+
+test('Outreach: a found contact stays until its save succeeds and can be retried', async ({ context, page }) => {
+  const app: Application = { ...FIXTURE.find(a => a.companyName === 'PixelForge')!, contact: undefined }
+  await openView(context, page, 'outreach', [app])
+  const found = { name: 'Riley Synthetic', role: 'Recruiter', email: 'riley@example.com', source: 'Synthetic lookup', lookupMethod: 'company' }
+  await context.route('https://api.qa.invalid/outreach/find-contact', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ contact: found }),
+  }))
+  await gotoTracker(page)
+  await page.getByRole('button', { name: 'Find contact' }).click()
+  const review = page.locator('.outreach-queue__contact-review')
+  const domain = review.getByLabel('Company domain')
+  await domain.fill('synthetic.example.com')
+
+  const first = held()
+  const second = held()
+  const puts = await scriptRoute(context, 'PUT', first.reply, second.reply)
+  const expectSaving = async () => {
+    const saving = review.getByRole('button', { name: 'Saving...' })
+    await expect(saving).toBeDisabled()
+    await saving.click({ force: true })
+    await expect(review.getByRole('button', { name: 'Discard' })).toBeDisabled()
+    await expect(review.getByRole('button', { name: 'Look up by domain' })).toBeDisabled()
+    await expect(domain).toBeDisabled()
+    await expect(review).toContainText(found.name)
+  }
+
+  await review.getByRole('button', { name: 'Save contact' }).dblclick()
+  await expectSaving()
+  expect(puts.calls).toBe(1)
+  first.release({ status: 500, body: {} })
+
+  await expect(page.getByRole('alert')).toHaveText("Couldn't save the change. Check your connection and try again.")
+  await expect(review).toContainText(found.name)
+  await expect(review).toContainText(found.email)
+  await expect(domain).toHaveValue('synthetic.example.com')
+  await expect(domain).toBeEnabled()
+
+  await review.getByRole('button', { name: 'Save contact' }).click()
+  await expectSaving()
+  expect(puts.calls).toBe(2)
+  second.release({ status: 200, body: { application: toApi(app) } })
+  await expect(review).toHaveCount(0)
+  await expect(page.locator('.outreach-queue__contact-saved-name')).toHaveText(found.name)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
