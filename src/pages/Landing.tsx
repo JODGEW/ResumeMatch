@@ -318,7 +318,8 @@ export function Landing() {
                     models. We never sell your data. Email{' '}
                     <a href={`mailto:${siteConfig.supportEmail}`}>{siteConfig.supportEmail}</a> and
                     your content is deleted within 7 days; system logs age out separately within 90
-                    days.
+                    days, and database backups are kept for up to {siteConfig.backupRetentionDays}{' '}
+                    days after deletion.
                   </p>
                 )}
               </article>

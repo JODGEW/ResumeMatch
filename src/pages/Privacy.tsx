@@ -62,8 +62,9 @@ export function Privacy() {
           descriptions, analyses, interview transcripts, and tracker entries — within{' '}
           <strong>7 days</strong>. There are two exceptions: system logs expire on their own schedule
           (see section 5), and automatic database backups, which can include your account record,
-          resume text, job descriptions, analyses, and tracker entries, are kept for a limited
-          period after deletion. Self-serve deletion from within the app is coming.
+          resume text, job descriptions, analyses, and tracker entries, are kept for up to{' '}
+          <strong>{siteConfig.backupRetentionDays} days</strong> after deletion. Self-serve
+          deletion from within the app is coming.
         </p>
       </LegalSection>
 
@@ -95,8 +96,8 @@ export function Privacy() {
           </li>
           <li>
             <strong>Stripe</strong> — payment processing. ResumeMatch is free during beta and paid
-            plans are not available yet, so nothing is sent to Stripe today. Once they are, your
-            email address and an account identifier are sent only when you start a payment.
+            plans are not available yet. Once they are, your email address and an account
+            identifier are sent only when you start a payment.
           </li>
         </ul>
       </LegalSection>

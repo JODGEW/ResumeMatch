@@ -91,10 +91,12 @@ export function Support() {
           <div className="support-qa__item">
             <h3>My analysis is stuck or failed</h3>
             <p>
-              Analyses normally finish within a couple of minutes. The results page keeps checking
+              Analyses usually finish in under a minute. The results page keeps checking
               for {POLL_TIMEOUT_MS / 60_000} minutes and then tells you it can no longer see the
-              status — a report that does finish still saves to your History. If nothing appears there,
-              run the analysis again; if it happens twice, email us with the role title and rough time.
+              status — a report that does finish still saves to your History. Wait a few minutes,
+              then check History, and don&apos;t submit the same resume and job description again,
+              because that starts a second analysis. If it shows as failed or a result never appears,
+              email us with the role title and rough time.
             </p>
           </div>
           <div className="support-qa__item">
@@ -144,8 +146,11 @@ export function Support() {
             <p>
               Email <a href={`mailto:${siteConfig.supportEmail}`}>{siteConfig.supportEmail}</a>.
               Everything — resume files and text, job descriptions, analyses, interview transcripts,
-              and tracker entries — is deleted within <strong>7 days</strong>. System logs are the one
-              exception; they expire automatically within <strong>90 days</strong>. Self-serve
+              and tracker entries — is deleted within <strong>7 days</strong>. There are two
+              exceptions: system logs expire automatically within <strong>90 days</strong>, and
+              automatic database backups, which can include your account record, resume text, job
+              descriptions, analyses, and tracker entries, are kept for up to{' '}
+              <strong>{siteConfig.backupRetentionDays} days</strong> after deletion. Self-serve
               deletion from within the app is coming.
             </p>
           </div>

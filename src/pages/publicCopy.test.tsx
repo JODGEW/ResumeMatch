@@ -6,7 +6,13 @@ import { MemoryRouter } from 'react-router-dom';
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 // Not the real value: the page must follow the constant, not repeat today's number.
 vi.mock('../hooks/usePolling', () => ({ POLL_TIMEOUT_MS: 420_000 }));
+// Same idea for the backup retention: all three pages must follow the one definition.
+vi.mock('../config/site', async (importOriginal) => {
+  const { siteConfig } = await importOriginal<typeof import('../config/site')>();
+  return { siteConfig: { ...siteConfig, backupRetentionDays: 77 } };
+});
 
+import { Landing } from './Landing';
 import { Privacy } from './Privacy';
 import { Support } from './Support';
 
@@ -36,16 +42,37 @@ describe('Privacy', () => {
   });
 
   it('names Stripe, what it receives, and that nothing is sent before a payment', () => {
-    expect(policy).toContain('Stripe — payment processing. ResumeMatch is free during beta and paid plans are not available yet, so nothing is sent to Stripe today.');
+    expect(policy).toContain('Stripe — payment processing. ResumeMatch is free during beta and paid plans are not available yet. Once they are, your email address and an account identifier are sent only when you start a payment.');
+    expect(policy).not.toContain('nothing is sent to Stripe today');
     expect(policy).toContain('your email address and an account identifier are sent only when you start a payment');
   });
 
-  it('says database backups outlive a deletion, without a number of days', () => {
+  it('says how long database backups outlive a deletion', () => {
     expect(policy).toContain('automatic database backups');
-    expect(policy).toContain('are kept for a limited period after deletion');
+    expect(policy).toContain('are kept for up to 77 days after deletion');
+    expect(policy).not.toContain('limited period');
   });
 
   it('carries the date of this revision', () => {
     expect(policy).toContain('Last updated December 26, 2026');
+  });
+});
+
+describe('backup retention across public pages', () => {
+  it.each([
+    ['Privacy', Privacy],
+    ['Support', Support],
+    ['Landing', Landing],
+  ])('%s shows the shared number of days and no sole log exception', (_name, Page) => {
+    const page = text(Page);
+    expect(page).toContain('database backups');
+    expect(page).toContain('are kept for up to 77 days after deletion');
+    expect(page.match(/\b77 days\b/g)).toHaveLength(1);
+    expect(page).not.toMatch(/the (one|only) exception/i);
+  });
+
+  it('is 35 days', async () => {
+    const actual = await vi.importActual<typeof import('../config/site')>('../config/site');
+    expect(actual.siteConfig.backupRetentionDays).toBe(35);
   });
 });
