@@ -5,6 +5,8 @@ export interface Analysis {
   matchScore?: number;
   presentKeywords?: string[];
   missingKeywords?: string[];
+  // Absent on analyses made before the backend returned it. Shown, never counted as keywords.
+  extractedKeywords?: { jobConditions?: string[] };
   suggestions?: Suggestion[];
   topMissing?: TopMissingKeyword[];
   scoreBreakdown?: ScoreBreakdown;

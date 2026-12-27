@@ -101,6 +101,7 @@ One name per thing.
 | resume | The uploaded PDF | CV, document |
 | match score | The 0 to 100 score of an analysis | rating, fit score |
 | matched keywords, missing keywords | The two keyword lists | hits, misses |
+| job condition | A physical, schedule, travel, work authorization or location requirement. Shown, not counted as a keyword | requirement, constraint |
 | real gap | A missing keyword the resume cannot support | weakness |
 | safe edit | A wording change the resume already backs up | safe rewrite, fix |
 | suggestion | A recommended addition the user makes | tip, recommendation |

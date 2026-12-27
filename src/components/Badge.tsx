@@ -2,7 +2,7 @@ import './Badge.css';
 
 interface Props {
   label: string;
-  variant: 'success' | 'danger';
+  variant: 'success' | 'danger' | 'neutral';
 }
 
 export function Badge({ label, variant }: Props) {

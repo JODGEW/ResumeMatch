@@ -36,6 +36,18 @@ type LastInterview = {
 
 type RailItem = { href: string; label: string; count: string | number };
 
+// Unknown on purpose: older analyses have no such key and the API does not check its type.
+// Repeats are matched without case or outer spaces; the first spelling is kept.
+function getJobConditions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const unique = new Map<string, string>();
+  for (const item of value) {
+    const text = typeof item === 'string' ? item.trim() : '';
+    if (text && !unique.has(text.toLowerCase())) unique.set(text.toLowerCase(), text);
+  }
+  return [...unique.values()];
+}
+
 type SignupPromptContent = {
   title: string;
   body: string;
@@ -527,9 +539,11 @@ export function Results({ sample = false }: { sample?: boolean }) {
   // One row per section that renders, under the same conditions as the JSX below.
   const presentCount = analysis.presentKeywords?.length ?? 0;
   const missingCount = analysis.missingKeywords?.length ?? 0;
+  const jobConditions = getJobConditions(analysis.extractedKeywords?.jobConditions);
   const railItems = ([
     analysis.scoreBreakdown && { href: '#score-breakdown', label: 'Score Breakdown', count: `${analysis.matchScore}%` },
     (presentCount > 0 || missingCount > 0) && { href: '#keywords', label: 'Keywords', count: `${presentCount} / ${missingCount}` },
+    jobConditions.length > 0 && { href: '#job-conditions', label: 'Job Conditions', count: jobConditions.length },
     (analysis.topMissing?.length ?? 0) > 0 && { href: '#top-priority', label: 'Top Priority', count: analysis.topMissing!.length },
     (analysis.suggestions?.length ?? 0) > 0 && { href: '#suggestions', label: 'Suggestions', count: analysis.suggestions!.length },
     analysis.originalText && analysis.suggestedText && { href: '#detailed-changes', label: 'Detailed Changes', count: safeEditCount },
@@ -829,6 +843,24 @@ export function Results({ sample = false }: { sample?: boolean }) {
         </div>
 
       </div>
+
+      {/* Job Conditions: only when the backend found any */}
+      {jobConditions.length > 0 && (
+        <div id="job-conditions" className="results-section results-anchor animate-in stagger-2">
+          <h2 id="job-conditions-title">Job Conditions</h2>
+          <p className="text-secondary results-section__intro">
+            Check these yourself. They are not counted as keywords.
+          </p>
+          {/* role="list": Safari drops the list role when list-style is none. */}
+          <ul role="list" aria-labelledby="job-conditions-title" className="results-badges results-conditions">
+            {jobConditions.map((condition) => (
+              <li key={condition}>
+                <Badge label={condition} variant="neutral" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Top Priority Keywords */}
       {analysis.topMissing && analysis.topMissing.length > 0 && (

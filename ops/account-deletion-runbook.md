@@ -4,8 +4,8 @@ Operational procedure behind the published promise: *"email support and your acc
 stored data are deleted within 7 days"* (landing FAQ, privacy policy §4, prepared launch
 answers). Written 2026-07-25 and proven the same day end-to-end on a real throwaway account
 (register → analyze → interview → tracker entry → delete → verify all zero). The disable-first
-procedure below dates from 2026-12-26 and has only run against a fake `aws` so far: use a
-throwaway account for its first real run (see the re-validation recipe).
+procedure below was run in full on real AWS on 2026-12-26 with a throwaway account: `VERIFY PASS`.
+Not tested: that a page left open really cannot write any more after the 70 minutes.
 
 **Script:** [`ops/delete_user_data.py`](./delete_user_data.py). Dry-run by default. `--disable`
 blocks sign-in, `--enable` undoes that, `--apply` deletes, `--verify` is a standalone read-only
