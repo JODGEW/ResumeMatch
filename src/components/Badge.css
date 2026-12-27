@@ -34,3 +34,20 @@
   background: var(--pill-danger-bg);
   border-color: var(--pill-danger-border);
 }
+
+/* Job conditions on Results. These can be whole phrases, so unlike the keyword
+   pills they wrap: the radius suits several lines, the dot stays on the first. */
+.badge--neutral {
+  align-items: flex-start;
+  max-width: 100%;
+  border-radius: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border-color: var(--border-light);
+}
+
+.badge--neutral .badge__dot {
+  margin-top: calc(0.8em - 2.5px);
+}
