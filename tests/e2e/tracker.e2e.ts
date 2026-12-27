@@ -1245,10 +1245,14 @@ for (const view of VIEWS) {
 // ── Why a contact lookup failed ──
 
 const UNAVAILABLE = 'Lookup is unavailable. Please try again later.'
+const THROTTLED = 'Too many requests. Try again in a minute.'
 const LOOKUP_FAILURES: { name: string; reply: Reply; text: string }[] = [
   { name: '429 with a reason', reply: { status: 429, body: { error: 'Synthetic limit reason. Try again tomorrow.' } }, text: 'Synthetic limit reason. Try again tomorrow.' },
   { name: '409 with a reason', reply: { status: 409, body: { error: 'Synthetic busy reason. Try again soon.' } }, text: 'Synthetic busy reason. Try again soon.' },
-  { name: '429 without a reason', reply: { status: 429, body: { message: 'Too Many Requests' } }, text: 'Daily contact lookup limit reached. Try again tomorrow.' },
+  { name: '429 without a reason', reply: { status: 429, body: { message: 'Too Many Requests' } }, text: THROTTLED },
+  { name: '429 with an empty body', reply: { status: 429, body: {} }, text: THROTTLED },
+  { name: '429 with an error that is not text', reply: { status: 429, body: { error: { code: 1 } } }, text: THROTTLED },
+  { name: '429 with an empty error', reply: { status: 429, body: { error: '' } }, text: THROTTLED },
   { name: '409 without a reason', reply: { status: 409, body: {} }, text: 'This lookup is already running. Try again in a few seconds.' },
   { name: '429 with a machine code', reply: { status: 429, body: { error: 'contact_lookup_limit_reached' } }, text: 'Daily contact lookup limit reached. Try again tomorrow.' },
   { name: '409 with an error that is not text', reply: { status: 409, body: { error: { code: 1 } } }, text: 'This lookup is already running. Try again in a few seconds.' },
