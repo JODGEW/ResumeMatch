@@ -10,6 +10,7 @@ import { Badge } from '../components/Badge';
 import { DiffChangesSummary, DiffView } from '../components/DiffView';
 import { countSafeEdits } from '../utils/resumeDiff';
 import { getScoreBand, getScoreColor, type ScoreTier } from '../utils/scoreBands';
+import { isNotRequired } from '../utils/scoreBreakdown';
 import DownloadOptimizedButton from '../components/DownloadOptimizedButton';
 import { AnalysisProgressCard, COMPLETION_BEAT_MS } from '../components/AnalysisProgressCard';
 import { SignupPromptModal } from '../components/SignupPromptModal';
@@ -754,12 +755,25 @@ export function Results({ sample = false }: { sample?: boolean }) {
             )}
 
             <div className="results-breakdown-bars">
-              {[
-                { label: 'Technical Skills', value: analysis.scoreBreakdown.technical },
-                { label: 'Tools',            value: analysis.scoreBreakdown.tools },
-                { label: 'Soft Skills',      value: analysis.scoreBreakdown.softSkills },
-                { label: 'Experience',       value: analysis.scoreBreakdown.experience },
-              ].map(({ label, value }) => {
+              {([
+                { key: 'technical',  label: 'Technical Skills' },
+                { key: 'tools',      label: 'Tools' },
+                { key: 'softSkills', label: 'Soft Skills' },
+                { key: 'experience', label: 'Experience' },
+              ] as const).map(({ key, label }) => {
+                if (isNotRequired(key, analysis.extractedKeywords, analysis.experienceCheck?.requiredYears)) {
+                  return (
+                    <div key={label} className="results-breakdown-row">
+                      <div className="results-breakdown-label">
+                        <span>{label}</span>
+                        <span className="results-breakdown-value results-breakdown-value--none">Not required</span>
+                      </div>
+                      {/* Hidden, not removed: the row keeps its height. */}
+                      <div className="results-breakdown-track results-breakdown-track--none" />
+                    </div>
+                  );
+                }
+                const value = analysis.scoreBreakdown![key];
                 // Same rubric as the ring above it — a sub-score of 85 must not
                 // read green here while an 85 match score reads blue there.
                 const color = getScoreColor(value);

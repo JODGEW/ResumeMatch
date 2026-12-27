@@ -5,8 +5,16 @@ export interface Analysis {
   matchScore?: number;
   presentKeywords?: string[];
   missingKeywords?: string[];
-  // Absent on analyses made before the backend returned it. Shown, never counted as keywords.
-  extractedKeywords?: { jobConditions?: string[] };
+  // Absent on older analyses and on sample/demo data. An empty skill array means the job
+  // asks nothing of that category.
+  extractedKeywords?: {
+    technicalSkills?: string[];
+    tools?: string[];
+    softSkills?: string[];
+    experienceLevel?: string[];
+    // Shown, never counted as keywords.
+    jobConditions?: string[];
+  };
   suggestions?: Suggestion[];
   topMissing?: TopMissingKeyword[];
   scoreBreakdown?: ScoreBreakdown;

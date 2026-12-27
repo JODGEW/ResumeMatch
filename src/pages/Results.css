@@ -396,6 +396,16 @@
   font-weight: 450;
 }
 
+/* A category the job asks nothing of: words in place of a score, and no bar. */
+.results-breakdown-value--none {
+  color: var(--text-secondary);
+  font-weight: 450;
+}
+
+.results-breakdown-track--none {
+  visibility: hidden;
+}
+
 .results-breakdown-track {
   height: 7px;
   background: var(--track);
