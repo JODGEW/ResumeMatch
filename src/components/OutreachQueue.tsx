@@ -2,20 +2,21 @@ import { useMemo, useRef, useState } from 'react';
 import type { Application } from '../types/tracker';
 import { calculateOutreachScore, contactLabel } from '../types/tracker';
 import { getFollowUpDue, splitReason, isOutreachNotNeeded, outreachText, STAGE_COLOR, APP_STATUS_LABELS } from '../pages/Tracker';
-import { findContact } from '../api/outreach';
+import { findContact, lookupErrorMessage } from '../api/outreach';
 import { safeHttpUrl } from '../utils/safeUrl';
 import type { FoundContact, LookupMethod } from '../api/outreach';
 import { InfoPopover } from './InfoPopover';
 import './OutreachQueue.css';
 
-type LookupState = 'idle' | 'loading' | 'not_found' | 'error';
+// A failed lookup carries the text to show.
+type LookupState = 'idle' | 'loading' | 'not_found' | { error: string };
 
 // State of a domain-corrected re-run, tracked separately from the initial
 // lookup. The retry is offered from two places: the review panel when a fuzzy
 // company match returned someone, and the not-found state when a fuzzy company
 // match returned nobody. A domain-exact not-found gets no retry, since the
 // same domain would hit the 7 day not-found cache and return the same 404.
-type RetryState = 'idle' | 'loading' | 'not_found' | 'error';
+type RetryState = LookupState;
 
 // Outreach that has concluded, one way or the other. These stay visible in the
 // list/board views; the queue is only for outreach still worth doing.
@@ -134,10 +135,9 @@ export function OutreachQueue({ applications, deletingIds, listLoaded, isSearchi
       // existing quick actions. Nothing is ever sent from this surface.
       setPendingContacts(prev => ({ ...prev, [app.id]: result.contact }));
       setLookups(prev => ({ ...prev, [app.id]: 'idle' }));
-    } catch {
+    } catch (err) {
       if (!isCurrentRequest(app.id, requestId)) return;
-      // Any non 404 failure means the lookup itself is unavailable.
-      setLookups(prev => ({ ...prev, [app.id]: 'error' }));
+      setLookups(prev => ({ ...prev, [app.id]: { error: lookupErrorMessage(err) } }));
     }
   }
 
@@ -160,9 +160,9 @@ export function OutreachQueue({ applications, deletingIds, listLoaded, isSearchi
       // review panel this replaces the fuzzy-matched one.
       setPendingContacts(prev => ({ ...prev, [app.id]: result.contact }));
       setRetries(prev => ({ ...prev, [app.id]: 'idle' }));
-    } catch {
+    } catch (err) {
       if (!isCurrentRequest(app.id, requestId)) return;
-      setRetries(prev => ({ ...prev, [app.id]: 'error' }));
+      setRetries(prev => ({ ...prev, [app.id]: { error: lookupErrorMessage(err) } }));
     }
   }
 
@@ -280,10 +280,8 @@ export function OutreachQueue({ applications, deletingIds, listLoaded, isSearchi
               {retry === 'not_found' && (
                 <span className="outreach-queue__contact-msg">No contact found at that domain</span>
               )}
-              {retry === 'error' && (
-                <span className="outreach-queue__contact-msg">
-                  Lookup is unavailable. Please try again later.
-                </span>
+              {typeof retry === 'object' && (
+                <span className="outreach-queue__contact-msg">{retry.error}</span>
               )}
             </div>
           );
@@ -428,10 +426,8 @@ export function OutreachQueue({ applications, deletingIds, listLoaded, isSearchi
                               : 'No contact found'}
                           </span>
                         )}
-                        {lookup === 'error' && (
-                          <span className="outreach-queue__contact-msg">
-                            Lookup is unavailable. Please try again later.
-                          </span>
+                        {typeof lookup === 'object' && (
+                          <span className="outreach-queue__contact-msg">{lookup.error}</span>
                         )}
                       </div>
                       {lookup === 'not_found' && notFoundMethod === 'company' && domainRetryRow}

@@ -391,6 +391,11 @@
   color: var(--text-muted);
 }
 
+/* No list yet: the numbers are unknown. They keep their space so nothing moves. */
+.tracker-filterbar--no-numbers :is(.tracker-filter__count, .tracker-rate) {
+  visibility: hidden;
+}
+
 .tracker-filter--active .tracker-filter__count {
   /* Darkens the accent instead of lightening it (RM-17): white on a 20% white
      wash over --accent was 3.27:1; this is 6.19:1. Both themes share --accent. */

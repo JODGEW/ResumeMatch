@@ -62,7 +62,7 @@ user pool `us-east-1_7nPLOwl43`):
 | `ResumeApplications` | PK `userId`, SK `applicationId` | script |
 | `InterviewStartRequests` | PK `requestKey` = `{userId}#{clientRequestId}`, 1h TTL | script (scan) |
 | `ResumeCache` | content-hash key, 48h TTL (+≤48h TTL lag) | **not per-user deletable**; expires ≤4 days < the 7-day promise — compliant by TTL |
-| `ContactCache` | company/domain key | no per-user data; out of scope |
+| `ContactCache` | company/domain key | contact rows hold no per-user data; daily-limit rows hold an irreversible user digest and that day's lookup count, no email, 48h TTL; out of scope |
 | S3 `resume-app-uploads-wenhaohe` | `{userId}/{analysisId}/{fileName}` | script (purged-prefix rule, see below) |
 | CloudWatch Lambda logs | may contain email userId + resume-derived fragments | not per-user deletable; 90-day retention, disclosed in privacy §5. **Every new Lambda must set 90-day retention at creation** (see CLAUDE.md) |
 | Stripe | customer metadata | manual, Stripe dashboard, only if the Users row has a `stripeCustomerId`. The script prints the IDs and refuses `--apply` while a subscription is live; it never calls Stripe |
