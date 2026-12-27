@@ -213,16 +213,25 @@ export function InterviewHistory() {
       setInterviewScores({ ...scores });
     }
 
+    function schedulePoll() {
+      if (polls >= MAX_POLLS) return;
+      polls += 1;
+      pollTimer = setTimeout(() => loadSessions(false), POLL_INTERVAL_MS);
+    }
+
     async function loadSessions(isInitial: boolean) {
       let summaries: SessionSummary[];
       try {
         summaries = await listSessions();
       } catch {
-        // Only surface an error for the initial load; a transient poll failure
-        // shouldn't replace an already-rendered list with an error message.
-        if (!cancelled && isInitial) {
+        if (cancelled) return;
+        // Only surface an error for the initial load. A failed poll keeps what
+        // is on screen and tries again.
+        if (isInitial) {
           setError('Could not load your interview sessions. Refresh the page to try again.');
           setLoading(false);
+        } else {
+          schedulePoll();
         }
         return;
       }
@@ -249,10 +258,7 @@ export function InterviewHistory() {
       setAverageScore(getAverageScore(summaries, scores));
 
       // The next round starts only now, so detail requests never overlap.
-      if (summaries.some((session) => session.status === 'active' || awaitsScore(session)) && polls < MAX_POLLS) {
-        polls += 1;
-        pollTimer = setTimeout(() => loadSessions(false), POLL_INTERVAL_MS);
-      }
+      if (summaries.some((session) => session.status === 'active' || awaitsScore(session))) schedulePoll();
     }
 
     loadSessions(true);

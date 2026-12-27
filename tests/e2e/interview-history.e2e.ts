@@ -44,6 +44,10 @@ interface Backend {
   unscored: Set<string>
   /** Ids answered only by release(). null: every id. */
   holding: Set<string> | null
+  /** The list is refused while true. */
+  listFailing: boolean
+  /** When set, list requests are answered only after it resolves. */
+  listGate: Promise<void> | null
   listCalls: number
   detailCalls: string[]
   inFlight: number
@@ -55,6 +59,7 @@ async function install(context: BrowserContext, overrides: Partial<Backend> = {}
   const waiting: (() => void)[] = []
   const backend: Backend = {
     sessions: sessions(30), failing: new Set(), unscored: new Set(), holding: new Set(),
+    listFailing: false, listGate: null,
     listCalls: 0, detailCalls: [], inFlight: 0, maxInFlight: 0,
     release: (count = waiting.length) => waiting.splice(0, count).forEach(answer => answer()),
     ...overrides,
@@ -65,7 +70,9 @@ async function install(context: BrowserContext, overrides: Partial<Backend> = {}
     const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (pathname === LIST) {
       backend.listCalls++
-      return json(200, { sessions: backend.sessions })
+      await backend.listGate
+      // The page may be gone by the time a held request is answered.
+      return (backend.listFailing ? json(500, {}) : json(200, { sessions: backend.sessions })).catch(() => {})
     }
     if (!pathname.startsWith(`${LIST}/`)) return json(200, [])
     const id = pathname.slice(LIST.length + 1)
@@ -313,6 +320,80 @@ test('scores of interviews that end together load five at a time, without overla
   expect(backend.listCalls).toBe(listCalls)
   expect(backend.maxInFlight).toBe(MAX_DETAIL_REQUESTS)
 })
+
+const LOAD_ERROR = 'Could not load your interview sessions. Refresh the page to try again.'
+
+test('a failed poll keeps the list and scores, and the next one updates status and score', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(3, [0]), unscored: new Set(['qa-0']) })
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+
+  backend.listFailing = true
+  await nextPoll(page, backend)
+  await expect(page.locator('.ih-row')).toHaveCount(3)
+  await expect(page.locator('.ih-row__ring-value')).toHaveCount(2)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+  await expect(page.locator('.ih-error')).toHaveCount(0)
+  await expect(page.getByText(LOAD_ERROR)).toHaveCount(0)
+
+  backend.listFailing = false
+  backend.unscored.clear()
+  backend.sessions = sessions(3)
+  await nextPoll(page, backend)
+  await expect(row(page, 0)).toContainText('Completed')
+  await expect(row(page, 0).locator('.ih-row__ring-value')).toContainText(String(scoreOf('qa-0')))
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+})
+
+test('polls that keep failing stop after 40, with the list still there and no error', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(3, [0]) })
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+  backend.listFailing = true
+  for (let poll = 1; poll <= 40; poll++) await nextPoll(page, backend)
+  await page.clock.runFor(30_000)
+  await page.waitForTimeout(100)
+  expect(backend.listCalls).toBe(41)
+  expect(backend.detailCalls).toHaveLength(3)
+  await expect(page.locator('.ih-row')).toHaveCount(3)
+  await expect(page.locator('.ih-row__ring-value')).toHaveCount(3)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+  await expect(page.locator('.ih-error')).toHaveCount(0)
+})
+
+test('a failed first load shows the error and does not poll', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { listFailing: true })
+  await open(page)
+  await expect(page.locator('.ih-error')).toHaveText(LOAD_ERROR)
+  await page.clock.runFor(30_000)
+  await page.waitForTimeout(100)
+  expect(backend.listCalls).toBe(1)
+  expect(backend.detailCalls).toHaveLength(0)
+})
+
+for (const when of ['after a poll failed', 'while a poll that then fails is in flight'] as const) {
+  test(`leaving the page ${when} stops the polling`, async ({ context, page }) => {
+    await page.clock.install()
+    const backend = await install(context, { sessions: sessions(3, [0]) })
+    await open(page)
+    await expect(average(page)).toBeVisible()
+    backend.listFailing = true
+    let answer = () => {}
+    if (when.startsWith('while')) backend.listGate = new Promise<void>(resolve => { answer = resolve })
+    await nextPoll(page, backend)
+    await page.getByRole('link', { name: 'New interview' }).click()
+    await page.waitForURL('**/history')
+    await expect(page.getByRole('heading', { name: 'Interview Sessions' })).toHaveCount(0)
+    answer()
+    await page.waitForTimeout(300)
+    await page.clock.runFor(30_000)
+    await page.waitForTimeout(100)
+    expect(backend.listCalls).toBe(2)
+  })
+}
 
 test('the demo account shows the sample session and calls no interview endpoint', async ({ context, page }) => {
   const backend = await install(context)

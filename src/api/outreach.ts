@@ -71,7 +71,7 @@ function isNotFound(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 404;
 }
 
-// The failures the user can act on. The copy stands in when the body has no reason.
+// The failures the user can act on. The copy stands in when the body's reason can't be shown.
 const EXPLAINED_FAILURES = new Map([
   [409, 'This lookup is already running. Try again in a few seconds.'],
   [429, 'Daily contact lookup limit reached. Try again tomorrow.'],
@@ -87,6 +87,10 @@ export function lookupErrorMessage(err: unknown): string {
   if (!fallback) return 'Lookup is unavailable. Please try again later.';
   // Only `error` is ours: API Gateway puts its own text under `message`.
   const { error } = (response.data ?? {}) as { error?: unknown };
+  // Our daily limit always says why in `error`, so a 429 without it is the gateway's throttle.
+  if (response.status === 429 && (typeof error !== 'string' || !error)) {
+    return 'Too many requests. Try again in a minute.';
+  }
   if (typeof error !== 'string') return fallback;
   return extractApiErrorMessage({ response: { status: response.status, data: { error } } }, fallback);
 }
