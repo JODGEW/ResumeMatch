@@ -1716,7 +1716,7 @@ export function Tracker() {
     exportToCsv(exportable, `applications-${filter}-${new Date().toISOString().slice(0, 10)}.csv`);
   }
 
-  // Empty states are claims about the user's records, so they need a list that loaded.
+  // Empty states and counts are claims about the user's records, so they need a list that loaded.
   const listLoaded = !isLoading && loadError === null;
   const isTrackerEmpty = applications.length === 0;
   // The search alone matches nothing, so another filter would not help.
@@ -1838,7 +1838,7 @@ export function Tracker() {
           queue deliberately ignores them (it owns its membership and ranking),
           so they are hidden there instead of rendering as dead controls. The
           sent / reply-rate summary covers every application and stays. */}
-      <div className="tracker-filterbar animate-in" style={{ animationDelay: '0.12s' }}>
+      <div className={`tracker-filterbar animate-in${listLoaded ? '' : ' tracker-filterbar--no-numbers'}`} style={{ animationDelay: '0.12s' }}>
         {view !== 'outreach' && (
           <div className="tracker-filters">
             {filters.map(f => (

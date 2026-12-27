@@ -174,13 +174,27 @@ export function InterviewHistory() {
     const POLL_INTERVAL_MS = 3000;
     const MAX_POLLS = 40;
     const MAX_DETAIL_REQUESTS = 5;
+    // One request when an interview ends, then five retries: the score can be
+    // written a little after the status.
+    const MAX_SCORE_REQUESTS = 6;
     // Details don't change once fetched, so each poll only asks for the sessions
-    // still missing: new ones, and those whose request failed.
+    // still missing: new ones, those whose request failed, and those that ended
+    // while the page was open and have no score yet.
     const fetched = new Set<string>();
     const scores: Record<string, InterviewScore> = {};
+    const seenActive = new Set<string>();
+    const scoreRequests = new Map<string, number>();
+
+    const endedHere = ({ sessionId, status }: SessionSummary) =>
+      status === 'completed' && seenActive.has(sessionId);
+    const awaitsScore = (session: SessionSummary) =>
+      endedHere(session)
+      && !scores[session.sessionId]
+      && (scoreRequests.get(session.sessionId) ?? 0) < MAX_SCORE_REQUESTS;
 
     async function loadDetail(session: SessionSummary) {
       const { sessionId } = session;
+      if (endedHere(session)) scoreRequests.set(sessionId, (scoreRequests.get(sessionId) ?? 0) + 1);
       // The list's own count stands in when the detail can't be loaded.
       let count = session.questionCount;
       try {
@@ -216,7 +230,11 @@ export function InterviewHistory() {
       setSessions(summaries);
       setLoading(false);
 
-      const waiting = summaries.filter((session) => !fetched.has(session.sessionId));
+      for (const { sessionId, status } of summaries) {
+        if (status === 'active') seenActive.add(sessionId);
+      }
+      const waiting = summaries.filter((session) =>
+        endedHere(session) ? awaitsScore(session) : !fetched.has(session.sessionId));
       async function drainWaiting() {
         while (!cancelled) {
           const session = waiting.shift();
@@ -231,7 +249,7 @@ export function InterviewHistory() {
       setAverageScore(getAverageScore(summaries, scores));
 
       // The next round starts only now, so detail requests never overlap.
-      if (summaries.some((session) => session.status === 'active') && polls < MAX_POLLS) {
+      if (summaries.some((session) => session.status === 'active' || awaitsScore(session)) && polls < MAX_POLLS) {
         polls += 1;
         pollTimer = setTimeout(() => loadSessions(false), POLL_INTERVAL_MS);
       }

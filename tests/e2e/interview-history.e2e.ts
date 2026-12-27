@@ -40,6 +40,8 @@ interface Backend {
   sessions: Session[]
   /** Ids whose detail is refused. */
   failing: Set<string>
+  /** Ids whose detail has no assessment yet. */
+  unscored: Set<string>
   /** Ids answered only by release(). null: every id. */
   holding: Set<string> | null
   listCalls: number
@@ -52,7 +54,7 @@ interface Backend {
 async function install(context: BrowserContext, overrides: Partial<Backend> = {}): Promise<Backend> {
   const waiting: (() => void)[] = []
   const backend: Backend = {
-    sessions: sessions(30), failing: new Set(), holding: new Set(),
+    sessions: sessions(30), failing: new Set(), unscored: new Set(), holding: new Set(),
     listCalls: 0, detailCalls: [], inFlight: 0, maxInFlight: 0,
     release: (count = waiting.length) => waiting.splice(0, count).forEach(answer => answer()),
     ...overrides,
@@ -73,7 +75,7 @@ async function install(context: BrowserContext, overrides: Partial<Backend> = {}
     else await new Promise(resolve => setTimeout(resolve, 20))
     backend.inFlight--
     // The page may be gone by the time a held request is answered.
-    return (backend.failing.has(id) ? json(500, {}) : json(200, detail(id))).catch(() => {})
+    return (backend.failing.has(id) ? json(500, {}) : json(200, backend.unscored.has(id) ? { ...detail(id), assessment: null } : detail(id))).catch(() => {})
   })
   return backend
 }
@@ -191,6 +193,125 @@ test('an interview that stays active is polled every 3 seconds, 40 times at most
   await page.clock.runFor(30_000)
   expect(backend.listCalls).toBe(41)
   expect(backend.detailCalls).toHaveLength(1)
+})
+
+// An interview that ends while the page is open: one request for its score, then five retries.
+const SCORE_REQUESTS = 6
+const callsFor = (backend: Backend, i: number) => backend.detailCalls.filter(id => id === `qa-${i}`).length
+
+/** Runs the next poll on a page whose clock is installed. */
+async function nextPoll(page: Page, backend: Backend) {
+  const before = backend.listCalls
+  // Let the page finish the round and set its timer before moving the clock.
+  await page.waitForTimeout(100)
+  await page.clock.runFor(3_100)
+  await expect.poll(() => backend.listCalls).toBe(before + 1)
+  await page.waitForTimeout(100)
+}
+
+test('an interview that ends while the page is open gets its score and joins the average', async ({ context, page }) => {
+  const backend = await install(context, { sessions: sessions(3, [0]), unscored: new Set(['qa-0']) })
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+  await expect(row(page, 0)).toContainText('In progress')
+  await expect(row(page, 0).locator('.ih-row__ring-value')).toHaveCount(0)
+
+  backend.unscored.clear()
+  backend.sessions = sessions(3)
+  await expect(row(page, 0)).toContainText('Completed', { timeout: 6_000 })
+  await expect(row(page, 0).locator('.ih-row__ring-value')).toContainText(String(scoreOf('qa-0')))
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+  const { listCalls } = backend
+  await page.waitForTimeout(3_500)
+  expect(backend.listCalls).toBe(listCalls)
+  expect([0, 1, 2].map(i => callsFor(backend, i))).toEqual([2, 1, 1])
+})
+
+test('a score written after the status is picked up by a later poll', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(3, [0]), unscored: new Set(['qa-0']) })
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+  backend.sessions = sessions(3)
+  for (let request = 1; request < SCORE_REQUESTS; request++) {
+    await nextPoll(page, backend)
+    expect(callsFor(backend, 0)).toBe(1 + request)
+    await expect(row(page, 0)).toContainText('Completed')
+    await expect(row(page, 0).locator('.ih-row__ring-value')).toHaveCount(0)
+    await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+  }
+  // The last retry finds it.
+  backend.unscored.clear()
+  await nextPoll(page, backend)
+  await expect(row(page, 0).locator('.ih-row__ring-value')).toContainText(String(scoreOf('qa-0')))
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+  const { listCalls } = backend
+  await page.clock.runFor(30_000)
+  await page.waitForTimeout(100)
+  expect(backend.listCalls).toBe(listCalls)
+})
+
+for (const reason of ['has no score', 'is refused'] as const) {
+  for (const other of ['nothing else is in progress', 'another interview keeps the polling going'] as const) {
+    test(`a detail that always ${reason} is asked for six times at most when ${other}`, async ({ context, page }) => {
+      await page.clock.install()
+      const active = other.startsWith('another') ? [1] : []
+      const backend = await install(context, { sessions: sessions(3, [0, ...active]), unscored: new Set(['qa-0']) })
+      await open(page)
+      await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+      if (reason === 'is refused') backend.failing.add('qa-0')
+      backend.sessions = sessions(3, active)
+      for (let request = 1; request <= SCORE_REQUESTS; request++) {
+        await nextPoll(page, backend)
+        expect(callsFor(backend, 0)).toBe(1 + request)
+      }
+      const { listCalls } = backend
+      if (active.length > 0) {
+        for (let poll = 0; poll < 3; poll++) await nextPoll(page, backend)
+      } else {
+        await page.clock.runFor(30_000)
+        await page.waitForTimeout(100)
+        expect(backend.listCalls).toBe(listCalls)
+      }
+      expect([0, 1, 2].map(i => callsFor(backend, i))).toEqual([1 + SCORE_REQUESTS, 1, 1])
+      await expect(row(page, 0)).toContainText('Completed')
+      await expect(row(page, 0).locator('.ih-row__ring-value')).toHaveCount(0)
+    })
+  }
+}
+
+test('an interview that had already ended without a score is not asked for again', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(3, [0]), unscored: new Set(['qa-1']) })
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 2])))
+  for (let poll = 0; poll < 3; poll++) await nextPoll(page, backend)
+  expect(callsFor(backend, 1)).toBe(1)
+})
+
+test('scores of interviews that end together load five at a time, without overlapping polls, and stop on leaving', async ({ context, page }) => {
+  const ending = [0, 1, 2, 3, 4, 5, 6]
+  const ids = ending.map(i => `qa-${i}`)
+  const backend = await install(context, { sessions: sessions(8, ending), unscored: new Set(ids) })
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([7])))
+  const before = backend.detailCalls.length
+  backend.holding = new Set(ids)
+  backend.sessions = sessions(8)
+  await expect.poll(() => backend.inFlight, { timeout: 6_000 }).toBe(MAX_DETAIL_REQUESTS)
+  const { listCalls } = backend
+  await page.waitForTimeout(3_500)
+  expect(backend.listCalls).toBe(listCalls)
+  expect(backend.detailCalls).toHaveLength(before + MAX_DETAIL_REQUESTS)
+
+  await page.getByRole('link', { name: 'New interview' }).click()
+  await page.waitForURL('**/history')
+  await expect(page.getByRole('heading', { name: 'Interview Sessions' })).toHaveCount(0)
+  backend.release()
+  await page.waitForTimeout(3_500)
+  expect(backend.detailCalls).toHaveLength(before + MAX_DETAIL_REQUESTS)
+  expect(backend.listCalls).toBe(listCalls)
+  expect(backend.maxInFlight).toBe(MAX_DETAIL_REQUESTS)
 })
 
 test('the demo account shows the sample session and calls no interview endpoint', async ({ context, page }) => {

@@ -1180,3 +1180,109 @@ test('Outreach: a found contact stays until its save succeeds and can be retried
   await expect(page.locator('.outreach-queue__contact-saved-name')).toHaveText(found.name)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+// ── Numbers that need a loaded list ──
+
+const NUMBERS = '.tracker-filter__count, .tracker-rate'
+const chipCounts = (view: typeof VIEWS[number]) => view === 'outreach' ? 0 : 6
+
+/** Positions inside the page that the numbers could push around. */
+async function barLayout(page: Page) {
+  return page.evaluate(async () => {
+    // Both blocks slide in when the page opens.
+    const moving = [...document.querySelectorAll('.tracker-filterbar, .tracker-controls')].flatMap(el => el.getAnimations())
+    await Promise.all(moving.map(animation => animation.finished))
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+    const bar = box('.tracker-filterbar')
+    return {
+      barHeight: bar.height,
+      controlsBelow: box('.tracker-controls').top - bar.top,
+      chips: [...document.querySelectorAll('.tracker-filter')].map(chip => chip.getBoundingClientRect().left),
+    }
+  })
+}
+
+for (const view of VIEWS) {
+  for (const width of [1440, 390]) {
+    test(`${view} at ${width}px: no numbers while loading, a real 0 once loaded, and nothing moves`, async ({ context, page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await openView(context, page, view, [])
+      const list = held()
+      await scriptRoute(context, 'GET', list.reply)
+      await gotoTracker(page)
+      await expect(page.getByText('Loading applications...')).toBeVisible()
+      await expect(page.locator(NUMBERS).filter({ visible: true })).toHaveCount(0)
+      if (view !== 'outreach') await expect(page.getByRole('button', { name: 'Worth outreach', exact: true })).toBeVisible()
+      const loading = await barLayout(page)
+
+      list.release({ status: 200, body: { applications: [], count: 0 } })
+      await expect(page.locator('.tracker-rate')).toBeVisible()
+      await expect(page.locator('.tracker-rate')).toHaveText('0 sent · 0% reply rate')
+      const counts = page.locator('.tracker-filter__count').filter({ visible: true })
+      await expect(counts).toHaveText(Array(chipCounts(view)).fill('0'))
+      expect(await barLayout(page)).toEqual(loading)
+    })
+  }
+
+  test(`${view}: no numbers after a failed load`, async ({ context, page }) => {
+    await openView(context, page, view)
+    await scriptRoute(context, 'GET', { status: 500, body: {} })
+    await gotoTracker(page)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.locator(NUMBERS).filter({ visible: true })).toHaveCount(0)
+  })
+
+  test(`${view}: a loaded list shows its numbers`, async ({ context, page }) => {
+    await openView(context, page, view)
+    await gotoTracker(page)
+    await expect(page.locator('.tracker-rate')).toBeVisible()
+    await expect(page.locator('.tracker-rate')).toHaveText(/^[1-9]\d* sent · \d+% reply rate$/)
+    await expect(page.locator('.tracker-filter__count').filter({ visible: true })).toHaveCount(chipCounts(view))
+    if (view !== 'outreach') await expect(page.locator('.tracker-filter__count').first()).toHaveText(String(FIXTURE.length))
+  })
+}
+
+// ── Why a contact lookup failed ──
+
+const UNAVAILABLE = 'Lookup is unavailable. Please try again later.'
+const LOOKUP_FAILURES: { name: string; reply: Reply; text: string }[] = [
+  { name: '429 with a reason', reply: { status: 429, body: { error: 'Synthetic limit reason. Try again tomorrow.' } }, text: 'Synthetic limit reason. Try again tomorrow.' },
+  { name: '409 with a reason', reply: { status: 409, body: { error: 'Synthetic busy reason. Try again soon.' } }, text: 'Synthetic busy reason. Try again soon.' },
+  { name: '429 without a reason', reply: { status: 429, body: { message: 'Too Many Requests' } }, text: 'Daily contact lookup limit reached. Try again tomorrow.' },
+  { name: '409 without a reason', reply: { status: 409, body: {} }, text: 'This lookup is already running. Try again in a few seconds.' },
+  { name: '429 with a machine code', reply: { status: 429, body: { error: 'contact_lookup_limit_reached' } }, text: 'Daily contact lookup limit reached. Try again tomorrow.' },
+  { name: '409 with an error that is not text', reply: { status: 409, body: { error: { code: 1 } } }, text: 'This lookup is already running. Try again in a few seconds.' },
+  ...[400, 401, 403, 500, 502, 504].map(status => ({
+    name: `${status}, whatever the body says`, reply: { status, body: { error: 'synthetic internal detail' } }, text: UNAVAILABLE,
+  })),
+  { name: 'network error', reply: 'network-error', text: UNAVAILABLE },
+]
+
+for (const { name, reply, text } of LOOKUP_FAILURES) {
+  test(`Outreach lookup failure, ${name}: both buttons say why and can be used again`, async ({ context, page }) => {
+    const app: Application = { ...FIXTURE.find(a => a.companyName === 'PixelForge')!, contact: undefined }
+    await openView(context, page, 'outreach', [app])
+    const notFound: Reply = { status: 404, body: { error: 'no contact found', lookupMethod: 'company' } }
+    const replies: Reply[] = [reply, notFound, reply]
+    await context.route('https://api.qa.invalid/outreach/find-contact', route => {
+      const next = replies.shift()!
+      if (next === 'network-error') return route.abort('failed')
+      return route.fulfill({ status: next.status, contentType: 'application/json', body: JSON.stringify(next.body) })
+    })
+    await gotoTracker(page)
+    const messages = page.locator('.outreach-queue__contact-msg')
+    const find = page.getByRole('button', { name: 'Find contact' })
+    await find.click()
+    await expect(messages).toHaveText([text])
+
+    // A 404 keeps its own text and offers the domain.
+    await find.click()
+    const missed = 'No contact found. The company name may have matched a different company, so try the company domain below.'
+    await expect(messages).toHaveText([missed])
+    await page.getByLabel('Company domain').fill('synthetic.example.com')
+    const lookUp = page.getByRole('button', { name: 'Look up by domain' })
+    await lookUp.click()
+    await expect(messages).toHaveText([missed, text])
+    await expect(lookUp).toBeEnabled()
+  })
+}

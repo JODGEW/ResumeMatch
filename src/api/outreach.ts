@@ -1,5 +1,6 @@
 import axios from 'axios';
 import client from './client';
+import { extractApiErrorMessage } from './errors';
 
 /**
  * How the Lambda resolved the company. "domain" is an exact lookup; "company"
@@ -46,6 +47,9 @@ export type FindContactResult =
  *   200:      { contact: FoundContact }   a contact was found
  *   404:      { error, lookupMethod }     the lookup ran but found nobody
  *             (the defined not found signal, annotated with which branch ran)
+ *   409:      { error }   the same lookup is already running
+ *   429:      { error }   the caller's daily lookups are used up
+ *             (older deployments send neither 409 nor 429)
  *   other:    any other status, or a network failure, means the lookup itself
  *             is unavailable, which the caller surfaces separately from
  *             "not found"
@@ -67,14 +71,24 @@ function isNotFound(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 404;
 }
 
-/** Surface the backend's validation message instead of axios's opaque status text. */
-function apiError(err: unknown, fallback: string): Error {
-  if (axios.isAxiosError(err)) {
-    const data = err.response?.data as { error?: string; errors?: string[] } | undefined;
-    const message = data?.errors?.join(', ') || data?.error;
-    if (message) return new Error(message);
-  }
-  return err instanceof Error ? err : new Error(fallback);
+// The failures the user can act on. The copy stands in when the body has no reason.
+const EXPLAINED_FAILURES = new Map([
+  [409, 'This lookup is already running. Try again in a few seconds.'],
+  [429, 'Daily contact lookup limit reached. Try again tomorrow.'],
+]);
+
+/**
+ * What to show when findContact throws. Only 409 and 429 explain themselves; the
+ * bodies of all other failures are technical and never reach the user.
+ */
+export function lookupErrorMessage(err: unknown): string {
+  const response = axios.isAxiosError(err) ? err.response : undefined;
+  const fallback = response && EXPLAINED_FAILURES.get(response.status);
+  if (!fallback) return 'Lookup is unavailable. Please try again later.';
+  // Only `error` is ours: API Gateway puts its own text under `message`.
+  const { error } = (response.data ?? {}) as { error?: unknown };
+  if (typeof error !== 'string') return fallback;
+  return extractApiErrorMessage({ response: { status: response.status, data: { error } } }, fallback);
 }
 
 /**
@@ -98,8 +112,7 @@ export interface FindContactParams {
  *
  * Returns { found: true, contact } on a hit, or { found: false, lookupMethod }
  * when the lookup ran but found nobody (HTTP 404, the defined not found
- * signal). Throws on any other failure, which the caller treats as "lookup
- * unavailable" rather than "no contact found".
+ * signal). Throws on any other failure; lookupErrorMessage gives the text for it.
  */
 export async function findContact(params: FindContactParams): Promise<FindContactResult> {
   if (!params.companyName) {
@@ -121,6 +134,6 @@ export async function findContact(params: FindContactParams): Promise<FindContac
       // deployment omits the field.
       return { found: false, lookupMethod: body?.lookupMethod || (params.domain ? 'domain' : 'company') };
     }
-    throw apiError(err, 'Contact lookup failed');
+    throw err;
   }
 }
