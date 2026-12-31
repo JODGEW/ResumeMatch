@@ -349,7 +349,7 @@
   height: 42px;
   box-sizing: border-box;
   background: var(--input-bg);
-  border: 1px solid var(--border-solid);
+  border: 1px solid var(--text-muted);
   border-radius: var(--radius-lg);
   padding: 0 12px;
   font-size: 14.5px;
@@ -365,12 +365,17 @@
 .auth-input:focus {
   outline: none;
   background: var(--input-bg);
-  border-color: var(--accent);
-  box-shadow: var(--shadow-focus);
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-focus);
 }
 
 .auth-input.is-error {
   border-color: var(--danger-soft);
+}
+
+/* An invalid field keeps the plain glow: no --border-focus ring around the red border. */
+.auth-input.is-error:focus {
+  box-shadow: var(--shadow-focus);
 }
 
 .auth-pw-wrap {

@@ -88,7 +88,7 @@
 .history-search__input {
   width: 100%;
   background: var(--surface-inset);
-  border: 1px solid var(--border-standard);
+  border: 1px solid var(--text-muted);
   border-radius: 8px;
   padding: 9px 12px 9px 34px;
   font-size: 13.5px;
@@ -97,8 +97,8 @@
 
 .history-search__input:focus {
   background: var(--surface-inset);
-  border-color: var(--brand-tint-border);
-  box-shadow: 0 0 0 3px var(--brand-tint-bg);
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-focus);
 }
 
 /* ── Alert ──────────────────────────────────────────── */

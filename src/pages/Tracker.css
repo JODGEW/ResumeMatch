@@ -467,12 +467,17 @@
   width: 100%;
   box-sizing: border-box;
   background: var(--surface-inset);
-  border: 1px solid var(--border-standard);
+  border: 1px solid var(--text-muted);
   border-radius: 8px;
   padding: 9px 12px 9px 34px;
   font-size: 13.5px;
   font-family: inherit;
   color: var(--text-primary);
+}
+
+.tracker-search:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-focus);
 }
 
 .tracker-search::placeholder {
@@ -489,13 +494,18 @@
 .tracker-sort {
   width: auto;
   background: var(--surface-inset);
-  border: 1px solid var(--border-standard);
+  border: 1px solid var(--text-muted);
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 13px;
   font-family: inherit;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.tracker-sort:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-focus);
 }
 
 .tracker-export-btn {

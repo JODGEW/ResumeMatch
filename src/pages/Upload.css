@@ -137,7 +137,7 @@
   min-height: 360px;
   resize: none;
   background: var(--surface-inset);
-  border: 1px solid var(--border-standard);
+  border: 1px solid var(--text-muted);
   border-radius: 12px;
   padding: 16px;
   font-size: 14px;
@@ -151,8 +151,8 @@
 
 .upload-textarea:focus {
   background: var(--surface-inset);
-  border-color: var(--brand-tint-border);
-  box-shadow: 0 0 0 3px var(--brand-tint-bg);
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-focus);
 }
 
 .upload-textarea:disabled {
