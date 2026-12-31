@@ -59,6 +59,29 @@
   color: #fff;
 }
 
+/* Same fills as .landing-btn--solid: near-black in light, accent in dark. */
+.legal-page a.legal-btn--solid {
+  background: #111318;
+  border: 1px solid transparent;
+  color: #fff;
+  font-size: 13px;
+  padding: 7px 14px;
+  white-space: nowrap;
+}
+
+.legal-page a.legal-btn--solid:hover {
+  background: #2a2d35;
+  color: #fff;
+}
+
+[data-theme='dark'] .legal-page a.legal-btn--solid {
+  background: var(--accent);
+}
+
+[data-theme='dark'] .legal-page a.legal-btn--solid:hover {
+  background: var(--accent-hover-bg);
+}
+
 /* ── Nav ────────────────────────────────────────────── */
 .legal-nav {
   position: sticky;
@@ -78,20 +101,14 @@
   display: flex;
   align-items: center;
   /* __spacer already separates brand from controls, so this gap only sets the
-     distance between the theme toggle and the action button. At 24px the row
-     overflowed a 320px viewport. */
+     distance between the controls. At 24px the row overflowed a 320px viewport. */
   gap: 12px;
 }
 
-@media (max-width: 380px) {
-  .legal-nav__inner {
-    padding: 0 16px;
-    gap: 8px;
-  }
-
-  .legal-nav__brand span {
-    font-size: 15px;
-  }
+.legal-nav a:focus-visible,
+.legal-nav button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .legal-nav__spacer {
@@ -127,6 +144,195 @@
 
 .legal-nav .theme-toggle:hover {
   background: var(--surface-card-hover);
+}
+
+.legal-nav__links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 12px;
+}
+
+.legal-page .legal-nav__links a {
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--text-secondary);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.legal-page .legal-nav__links a:hover {
+  color: var(--text-primary);
+  background: var(--surface-card-hover);
+}
+
+/* The underline marks the current page without relying on colour. */
+.legal-page .legal-nav a[aria-current='page'] {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.legal-nav__cta-short {
+  display: none;
+}
+
+/* 44px tap target around a 32px circle (::before), matching the theme toggle.
+   The negative margin lines the circle up with the row's right edge. */
+.legal-nav__menu-btn {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin: 0 -6px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.legal-nav__menu-btn::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--ghost-bg);
+  border: 1px solid var(--border-standard);
+}
+
+.legal-nav__menu-btn:hover::before {
+  background: var(--surface-card-hover);
+}
+
+.legal-nav__menu-btn span {
+  position: relative;
+  width: 12px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--text-secondary);
+}
+
+/* Absolute, so opening it moves nothing; opaque, because it covers the sticky
+   TOC row. Scrolls on its own when the viewport is shorter than the list. */
+.legal-nav__mobile {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  display: none;
+  flex-direction: column;
+  max-height: calc(100vh - 64px);
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px 16px;
+  background: var(--bg-root);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+}
+
+.legal-page .legal-nav__mobile a,
+.legal-nav__mobile-theme {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 510;
+  color: var(--text-secondary);
+}
+
+.legal-page .legal-nav__mobile a:hover,
+.legal-nav__mobile-theme:hover {
+  color: var(--text-primary);
+}
+
+.legal-page .legal-nav__mobile .legal-nav__mobile-signin,
+.legal-nav__mobile-theme {
+  display: none;
+}
+
+.legal-nav__mobile-theme {
+  gap: 8px;
+  border: none;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Inset, or the scrolling menu clips the ring; the items' side padding keeps
+   the ring off the text. */
+.legal-nav__mobile a:focus-visible,
+.legal-nav__mobile button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 900px) {
+  .legal-nav__links {
+    display: none;
+  }
+
+  .legal-nav__menu-btn {
+    display: inline-flex;
+  }
+
+  .legal-nav__mobile {
+    display: flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .legal-nav .legal-btn--ghost {
+    display: none;
+  }
+
+  .legal-page .legal-nav__mobile .legal-nav__mobile-signin {
+    display: flex;
+  }
+}
+
+@media (max-width: 480px) {
+  .legal-nav__cta-full {
+    display: none;
+  }
+
+  .legal-nav__cta-short {
+    display: inline;
+  }
+
+  /* Hidden, not unmounted: ThemeToggle owns the system-theme listener that
+     keeps 'auto' in sync, and this page has no other instance of it. */
+  .legal-nav .theme-toggle {
+    display: none;
+  }
+
+  .legal-nav__mobile-theme {
+    display: flex;
+  }
+}
+
+@media (max-width: 380px) {
+  .legal-nav__inner {
+    padding: 0 16px;
+    gap: 8px;
+  }
+
+  .legal-nav__brand span {
+    font-size: 15px;
+  }
+
+  .legal-nav__mobile {
+    padding: 8px 8px 16px;
+  }
 }
 
 /* ── Hero ───────────────────────────────────────────── */

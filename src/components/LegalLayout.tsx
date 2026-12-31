@@ -1,15 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { siteConfig } from '../config/site';
-import { ThemeToggle } from './ThemeToggle';
+import {
+  cycleThemePreference,
+  nextThemeLabel,
+  nextThemePreference,
+  useThemePreference,
+} from '../utils/theme';
+import { ThemeIcon, ThemeToggle } from './ThemeToggle';
 import { LogoMark } from './LogoMark';
 import { LandingFooter } from '../pages/landing/LandingFooter';
 import { TrustCheckIcon } from '../pages/landing/icons';
 import './LegalLayout.css';
 
 export type LegalTocItem = { id: string; label: string };
+
+const pageLinks = [
+  { to: '/support', label: 'Support' },
+  { to: '/privacy', label: 'Privacy' },
+  { to: '/terms', label: 'Terms' },
+];
 
 type LegalLayoutProps = {
   eyebrow: string;
@@ -26,11 +38,15 @@ type LegalLayoutProps = {
 
 export function LegalLayout({ eyebrow, title, intro, chips, toc, lastUpdated, ctaTitle, children }: LegalLayoutProps) {
   const { user } = useAuth();
+  const { pathname } = useLocation();
+  const themePref = useThemePreference();
+  const [menuOpen, setMenuOpen] = useState(false);
   // The nav button is this page's "Sign in" equivalent, so it stays on /login.
   const actionHref = user ? '/upload' : '/login';
   const actionLabel = user ? 'Open app' : 'Sign in';
-  // The closing CTA is a "start using it" entry point: a signed-out visitor has
-  // no account yet, so it opens signup, matching Landing and the shared footer.
+  // The nav and closing CTAs are "start using it" entry points: a signed-out
+  // visitor has no account yet, so they open signup, matching Landing and the
+  // shared footer.
   const ctaHref = user ? '/upload' : '/signup';
   const [activeId, setActiveId] = useState(toc[0]?.id);
   const tocNavRef = useRef<HTMLElement>(null);
@@ -77,12 +93,57 @@ export function LegalLayout({ eyebrow, title, intro, chips, toc, lastUpdated, ct
             <LogoMark />
             <span>{siteConfig.name}</span>
           </Link>
+          <nav className="legal-nav__links" aria-label="Help and legal">
+            {pageLinks.map((link) => (
+              <Link key={link.to} to={link.to} aria-current={pathname === link.to ? 'page' : undefined}>
+                {link.label}
+              </Link>
+            ))}
+          </nav>
           <div className="legal-nav__spacer" />
-          <ThemeToggle />
           <Link to={actionHref} className="legal-btn legal-btn--ghost">
             {actionLabel}
           </Link>
+          <Link to={ctaHref} className="legal-btn legal-btn--solid" aria-label="Analyze my resume">
+            <span className="legal-nav__cta-full">Analyze my resume</span>
+            <span className="legal-nav__cta-short">Analyze</span>
+          </Link>
+          <ThemeToggle />
+          <button
+            type="button"
+            className="legal-nav__menu-btn"
+            aria-expanded={menuOpen}
+            aria-controls="legal-mobile-nav"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+          </button>
         </div>
+
+        {menuOpen && (
+          <nav id="legal-mobile-nav" className="legal-nav__mobile" aria-label="Site menu">
+            {pageLinks.map((link) => (
+              <Link
+                key={link.to}
+                to={link.to}
+                aria-current={pathname === link.to ? 'page' : undefined}
+                onClick={() => setMenuOpen(false)}
+              >
+                {link.label}
+              </Link>
+            ))}
+            <Link to={actionHref} className="legal-nav__mobile-signin" onClick={() => setMenuOpen(false)}>
+              {actionLabel}
+            </Link>
+            <button type="button" className="legal-nav__mobile-theme" onClick={cycleThemePreference}>
+              <ThemeIcon preference={nextThemePreference(themePref)} size={16} />
+              {nextThemeLabel(themePref)}
+            </button>
+          </nav>
+        )}
       </header>
 
       <main id="main-content" tabIndex={-1}>
