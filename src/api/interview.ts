@@ -213,8 +213,8 @@ export interface SessionResponse {
   employerKeyterms?: string[];
 }
 
-export async function getSession(sessionId: string): Promise<SessionResponse> {
-  const { data } = await client.get(`/interview/sessions/${sessionId}`);
+export async function getSession(sessionId: string, signal?: AbortSignal): Promise<SessionResponse> {
+  const { data } = await client.get(`/interview/sessions/${sessionId}`, { signal });
   return data;
 }
 
@@ -234,7 +234,7 @@ export interface SessionSummary {
   completedAt: string;
 }
 
-export async function listSessions(): Promise<SessionSummary[]> {
-  const { data } = await client.get('/interview/sessions');
+export async function listSessions(signal?: AbortSignal): Promise<SessionSummary[]> {
+  const { data } = await client.get('/interview/sessions', { signal });
   return data.sessions ?? [];
 }

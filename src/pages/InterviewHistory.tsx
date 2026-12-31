@@ -131,6 +131,26 @@ function getAverageScore(sessions: SessionSummary[], scores: Record<string, Inte
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 22;
 
+// API Gateway gives up on a request after 29 seconds (RM-30 in the backend
+// BACKLOG.md), so one still open after this long will not be answered.
+const REQUEST_TIMEOUT_MS = 35_000;
+
+/**
+ * Rejects when the request has no result in time; an answer after that is dropped.
+ * Cancelling alone is not enough: a request still waiting for the auth session in
+ * api/client.ts does not react to its signal.
+ */
+function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      reject(new Error('Request timed out'));
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    request(controller.signal).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 export function InterviewHistory() {
   const { user } = useAuth();
   const isDemo = user?.email === 'demo123@resumeapp.com';
@@ -198,7 +218,7 @@ export function InterviewHistory() {
       // The list's own count stands in when the detail can't be loaded.
       let count = session.questionCount;
       try {
-        const detail = await getSession(sessionId);
+        const detail = await withTimeout((signal) => getSession(sessionId, signal));
         count = detail.conversation.filter(isInterviewQuestionTurn).length;
         fetched.add(sessionId);
         const { assessment } = detail;
@@ -222,7 +242,7 @@ export function InterviewHistory() {
     async function loadSessions(isInitial: boolean) {
       let summaries: SessionSummary[];
       try {
-        summaries = await listSessions();
+        summaries = await withTimeout(listSessions);
       } catch {
         if (cancelled) return;
         // Only surface an error for the initial load. A failed poll keeps what

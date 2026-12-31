@@ -70,9 +70,11 @@ async function install(context: BrowserContext, overrides: Partial<Backend> = {}
     const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (pathname === LIST) {
       backend.listCalls++
+      // A held request is answered with the list as it was when it was asked for.
+      const { sessions: asked } = backend
       await backend.listGate
       // The page may be gone by the time a held request is answered.
-      return (backend.listFailing ? json(500, {}) : json(200, { sessions: backend.sessions })).catch(() => {})
+      return (backend.listFailing ? json(500, {}) : json(200, { sessions: asked })).catch(() => {})
     }
     if (!pathname.startsWith(`${LIST}/`)) return json(200, [])
     const id = pathname.slice(LIST.length + 1)
@@ -392,6 +394,226 @@ for (const when of ['after a poll failed', 'while a poll that then fails is in f
     await page.clock.runFor(30_000)
     await page.waitForTimeout(100)
     expect(backend.listCalls).toBe(2)
+  })
+}
+
+// Every list and detail request is given up 35 seconds after it was made. The page's clock also
+// runs in real time, so the first check stays two seconds clear of that moment. The two steps add
+// up to exactly 35 seconds, so the next poll, three seconds later, is still to come.
+const BEFORE_TIMEOUT = 33_000
+const PAST_TIMEOUT = 2_000
+
+/** Holds the list requests made from now on; the returned function answers them. */
+function holdList(backend: Backend): () => void {
+  let answer = () => {}
+  backend.listGate = new Promise<void>(resolve => { answer = resolve })
+  return answer
+}
+
+/** Paths of the requests the page gave up on. */
+function cancelledRequests(page: Page): string[] {
+  const paths: string[] = []
+  page.on('requestfailed', request => paths.push(new URL(request.url()).pathname))
+  return paths
+}
+
+/** Signs in with expired tokens and holds their refresh, which every API request waits for. */
+async function holdTokenRefresh(context: BrowserContext) {
+  let answer = () => {}
+  const held = new Promise<void>(resolve => { answer = resolve })
+  const refresh = { calls: 0, answer }
+  await context.addInitScript(() => {
+    const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '')
+    const expired = `${part({ alg: 'none' })}.${part({ sub: 'qa-sub', iat: 1, exp: 2 })}.c2ln`
+    const prefix = 'CognitoIdentityServiceProvider.qasyntheticclient00000000000'
+    localStorage.setItem(`${prefix}.LastAuthUser`, 'qa-user')
+    localStorage.setItem(`${prefix}.qa-user.accessToken`, expired)
+    localStorage.setItem(`${prefix}.qa-user.idToken`, expired)
+    localStorage.setItem(`${prefix}.qa-user.refreshToken`, 'qa-refresh')
+  })
+  await context.route('https://cognito-idp.us-east-1.amazonaws.com/**', async route => {
+    refresh.calls++
+    await held
+    return route.fulfill({
+      status: 400, contentType: 'application/x-amz-json-1.1',
+      headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*' },
+      body: JSON.stringify({ __type: 'NotAuthorizedException', message: 'Refresh Token has expired' }),
+    }).catch(() => {})
+  })
+  return refresh
+}
+
+for (const stuck of ['the server', 'the sign-in refresh before it'] as const) {
+  test(`a first load with no answer from ${stuck} shows the error after 35 seconds, and a late answer changes nothing`, async ({ context, page }) => {
+    await page.clock.install()
+    const backend = await install(context, { sessions: sessions(3, [0]) })
+    const cancelled = cancelledRequests(page)
+    const atServer = stuck === 'the server'
+    const refresh = atServer ? null : await holdTokenRefresh(context)
+    const answer = refresh ? refresh.answer : holdList(backend)
+    await open(page)
+    await expect.poll(() => refresh ? refresh.calls : backend.listCalls).toBeGreaterThan(0)
+    await page.clock.runFor(BEFORE_TIMEOUT)
+    await expect(page.getByText('Loading interview sessions...')).toBeVisible()
+    await expect(page.locator('.ih-error')).toHaveCount(0)
+
+    await page.clock.runFor(PAST_TIMEOUT)
+    await expect(page.locator('.ih-error')).toHaveText(LOAD_ERROR)
+    await expect(page.getByText('Loading interview sessions...')).toHaveCount(0)
+    await page.clock.runFor(60_000)
+
+    answer()
+    await page.waitForTimeout(300)
+    await expect(page.locator('.ih-error')).toHaveText(LOAD_ERROR)
+    await expect(page.locator('.ih-row')).toHaveCount(0)
+    await page.clock.runFor(30_000)
+    await page.waitForTimeout(100)
+    // Stuck before the server, the request is never sent at all.
+    expect(backend.listCalls).toBe(atServer ? 1 : 0)
+    expect(cancelled.filter(path => path === LIST)).toHaveLength(atServer ? 1 : 0)
+    expect(backend.detailCalls).toHaveLength(0)
+  })
+}
+
+test('a poll with no answer keeps the page, polling goes on after 35 seconds, and its late answer is dropped', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(3, [0]), unscored: new Set(['qa-0']) })
+  const cancelled = cancelledRequests(page)
+  await open(page)
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+  const unchanged = async () => {
+    await expect(row(page, 0)).toContainText('In progress')
+    await expect(page.locator('.ih-row')).toHaveCount(3)
+    await expect(page.locator('.ih-row__ring-value')).toHaveCount(2)
+    await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([1, 2])))
+    await expect(page.locator('.ih-error')).toHaveCount(0)
+  }
+
+  const answer = holdList(backend)
+  await nextPoll(page, backend)
+  await page.clock.runFor(BEFORE_TIMEOUT)
+  await page.waitForTimeout(100)
+  // No second poll while this one is open.
+  expect(backend.listCalls).toBe(2)
+  await unchanged()
+  await page.clock.runFor(PAST_TIMEOUT)
+  await unchanged()
+
+  backend.listGate = null
+  backend.unscored.clear()
+  backend.sessions = sessions(3)
+  await nextPoll(page, backend)
+  const updated = async () => {
+    await expect(row(page, 0)).toContainText('Completed')
+    await expect(row(page, 0).locator('.ih-row__ring-value')).toContainText(String(scoreOf('qa-0')))
+    await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+  }
+  await updated()
+
+  // The old list, with the interview still in progress.
+  answer()
+  await page.waitForTimeout(300)
+  await updated()
+  await page.clock.runFor(30_000)
+  await page.waitForTimeout(100)
+  expect(backend.listCalls).toBe(3)
+  expect(cancelled).toEqual([LIST])
+})
+
+test('a detail with no answer goes without a score after 35 seconds and is asked for again by the next poll', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(8, [0]), holding: new Set(['qa-2']) })
+  const cancelled = cancelledRequests(page)
+  const others = [0, 1, 3, 4, 5, 6, 7]
+  await open(page)
+  await expect(page.locator('.ih-row__ring-value')).toHaveCount(others.length)
+  await page.clock.runFor(BEFORE_TIMEOUT)
+  await expect(average(page)).toHaveCount(0)
+  await expect(row(page, 2)).not.toContainText('questions')
+
+  await page.clock.runFor(PAST_TIMEOUT)
+  const withoutIt = async () => {
+    await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean(others)))
+    await expect(row(page, 2).locator('.ih-row__ring-value')).toHaveCount(0)
+    await expect(row(page, 2)).toContainText('9 questions')
+    await expect(page.locator('.ih-row__ring-value')).toHaveCount(others.length)
+    await expect(page.locator('.ih-error')).toHaveCount(0)
+  }
+  await withoutIt()
+  backend.release()
+  await page.waitForTimeout(300)
+  await withoutIt()
+
+  backend.holding = new Set()
+  await nextPoll(page, backend)
+  await expect(row(page, 2).locator('.ih-row__ring-value')).toContainText(String(scoreOf('qa-2')))
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([...others, 2])))
+  expect(ALL.slice(0, 8).map(i => callsFor(backend, i))).toEqual([1, 1, 2, 1, 1, 1, 1, 1])
+  expect(cancelled).toEqual([`${LIST}/qa-2`])
+})
+
+test('details that all get no answer are given up five at a time, and the next poll waits for the last', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(12, [0]), holding: null })
+  await open(page)
+  for (const asked of [5, 10, 12]) {
+    await expect.poll(() => backend.detailCalls.length).toBe(asked)
+    await page.waitForTimeout(100)
+    await page.clock.runFor(BEFORE_TIMEOUT)
+    await page.waitForTimeout(100)
+    expect(backend.detailCalls).toHaveLength(asked)
+    expect(backend.listCalls).toBe(1)
+    await page.clock.runFor(PAST_TIMEOUT)
+  }
+  await expect(page.getByText('9 questions', { exact: true })).toHaveCount(12)
+  await expect(average(page)).toHaveCount(0)
+  await nextPoll(page, backend)
+})
+
+test('answers that take 30 seconds are shown, and nothing times out afterwards', async ({ context, page }) => {
+  await page.clock.install()
+  const backend = await install(context, { sessions: sessions(3), holding: null })
+  const cancelled = cancelledRequests(page)
+  const answer = holdList(backend)
+  await open(page)
+  await expect.poll(() => backend.listCalls).toBe(1)
+  await page.clock.runFor(30_000)
+  answer()
+  await expect(page.locator('.ih-row')).toHaveCount(3)
+  await expect.poll(() => backend.inFlight).toBe(3)
+  await page.clock.runFor(30_000)
+  backend.release()
+  await expect(average(page).locator('.ih-stat__value')).toHaveText(String(mean([0, 1, 2])))
+  await page.clock.runFor(60_000)
+  await page.waitForTimeout(100)
+  await expect(page.locator('.ih-row__ring-value')).toHaveCount(3)
+  await expect(page.locator('.ih-error')).toHaveCount(0)
+  expect(cancelled).toEqual([])
+  expect([backend.listCalls, backend.detailCalls.length]).toEqual([1, 3])
+})
+
+for (const pending of ['a poll', 'the details'] as const) {
+  test(`leaving the page while ${pending} got no answer sends no further requests`, async ({ context, page }) => {
+    await page.clock.install()
+    const backend = await install(context, { sessions: sessions(12, [0]), holding: pending === 'a poll' ? new Set() : null })
+    await open(page)
+    if (pending === 'a poll') {
+      await expect(average(page)).toBeVisible()
+      holdList(backend)
+      await nextPoll(page, backend)
+    } else {
+      await expect.poll(() => backend.detailCalls.length).toBe(MAX_DETAIL_REQUESTS)
+    }
+    const before = [backend.listCalls, backend.detailCalls.length]
+    await page.getByRole('link', { name: 'New interview' }).click()
+    await page.waitForURL('**/history')
+    await expect(page.getByRole('heading', { name: 'Interview Sessions' })).toHaveCount(0)
+    // Past the timeout, then past the next poll.
+    for (let i = 0; i < 2; i++) {
+      await page.clock.runFor(40_000)
+      await page.waitForTimeout(100)
+    }
+    expect([backend.listCalls, backend.detailCalls.length]).toEqual(before)
   })
 }
 
